@@ -1,0 +1,11 @@
+# Local build artifacts & proprietary factory firmware dumps (NEVER commit)
+build/
+factory/
+*.bin
+*.squashfs
+*.so
+*.o
+*.zip
+*.log
+__pycache__/
+.DS_Store
