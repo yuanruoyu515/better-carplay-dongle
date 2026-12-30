@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/hero-banner.png" alt="Better CarPlay Dongle — Open-Source Dual-Protocol CarPlay & Android Auto Custom Firmware" width="100%" />
+<img src="docs/images/banner-better-carplay-dongle.png" alt="Better CarPlay Dongle — Open-Source Dual-Protocol CarPlay & Android Auto Custom Firmware" width="100%" />
 
 # Better CarPlay Dongle
 
@@ -60,7 +60,7 @@ Every feature below has been thoroughly tested on real hardware (**Jemluse / Boy
 
 Designed with pure-black OLED restraint and crisp typography, frames are rendered on the dongle's MIPS32 CPU and encoded via the onboard `libsdvenc.so` (runtime-patched from `high` to **Baseline Profile 3.1** for Mazda's H.264 decoder) into a self-contained IDR cache:
 
-<img src="docs/images/ui-states-showcase.png" alt="4 Core On-Device UI States" width="100%" />
+<img src="docs/images/ui-states-en.png" alt="4 Core On-Device UI States" width="100%" />
 
 ### Rotary Knob Controls
 
@@ -75,7 +75,7 @@ Designed with pure-black OLED restraint and crisp typography, frames are rendere
 
 Connect to the dongle's Wi-Fi hotspot (`Mazda-wireless`) and open `http://192.168.18.9/` — 100% self-contained with zero external CDN dependencies so it works completely offline inside your car:
 
-<img src="docs/images/web-admin-preview.png" alt="Better CarPlay Dongle Apple Dark Mode Web Console" width="100%" />
+<img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle Apple Dark Mode Web Console" width="100%" />
 
 - **One-Tap Force Return to Menu**: Calls `POST /cgi-bin/return_menu.cgi` (with `Host` whitelist + same-origin CSRF guard) to reset protocol state and reboot cleanly into the device picker.
 - **Saved Device Manager**: Lists all remembered devices (up to 8) with native `<dialog>` removal confirmations.

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/hero-banner.png" alt="Better CarPlay Dongle — 开源双协议 CarPlay & Android Auto 定制固件" width="100%" />
+<img src="docs/images/banner-better-carplay-dongle.png" alt="Better CarPlay Dongle — 开源双协议 CarPlay & Android Auto 定制固件" width="100%" />
 
 # Better CarPlay Dongle
 
@@ -60,7 +60,7 @@
 
 界面遵循纯黑 OLED 极简美学与 Apple 交互规范（克制的无彩色层级、`#FF453A` 仅用于破坏性操作），由盒子端 CPU 实时渲染并通过原厂 `libsdvenc.so`（动态热补丁为 **Baseline Profile 3.1** 以兼容马自达解码器）编码为纯 IDR 帧缓存输出：
 
-<img src="docs/images/ui-states-showcase-zh.png" alt="车机端 4 种核心交互状态" width="100%" />
+<img src="docs/images/ui-states-zh.png" alt="车机端 4 种核心交互状态" width="100%" />
 
 ### 旋钮操作速查
 
@@ -75,7 +75,7 @@
 
 连接热点后访问 `http://192.168.18.9/`，即可打开完全零外部依赖（离线车内可用）的纯黑管理控制台：
 
-<img src="docs/images/web-admin-preview.png" alt="Better CarPlay Dongle 暗黑风网页控制台" width="100%" />
+<img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle 暗黑风网页控制台" width="100%" />
 
 - **一键强制回到主菜单**：顶部醒目按钮调用 `POST /cgi-bin/return_menu.cgi`（带 `Host` 白名单与同源校验），一键重置通道并重启进入车机选单。
 - **已保存设备管理**：直接查看全部历史记录（最多 8 台），支持原生 `<dialog>` 确认弹窗移除设备。
