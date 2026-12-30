@@ -13,10 +13,10 @@
 [![Mazda Verified](https://img.shields.io/badge/Real%20Car%20Tested-2023%20Mazda%20CX--5%20(US)%20%E2%9C%93-30D158?style=flat-square&logo=mazda&logoColor=white)](profiles/mazda-cx5-2023-us/)
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#two-production-ready-drop-in-profiles)
-[![Release](https://img.shields.io/badge/Release-v2.0.0%20(MZ17%20%2B%20RX2)-F5F5F7?style=flat-square)](#two-production-ready-drop-in-profiles)
+[![Release](https://img.shields.io/badge/Release-v2.0.0%20(MZ18%20%2B%20RX2)-F5F5F7?style=flat-square)](#two-production-ready-drop-in-profiles)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
 
-[Drop-In Profiles](#two-production-ready-drop-in-profiles) · [Lexus RX350 (`RX2`)](#profile-1-2021-us-lexus-rx350-base-rx2) · [Mazda CX-5 (`MZ17`)](#profile-2-2023-us-mazda-cx-5-mz17) · [Web Console](#minimalist-dark-mode-web-console) · [Brand Porting Guides](#porting-to-other-models-in-the-same-brand) · [Architecture](docs/ARCHITECTURE.md)
+[Drop-In Profiles](#two-production-ready-drop-in-profiles) · [Lexus RX350 (`RX2`)](#profile-1-2021-us-lexus-rx350-base-rx2) · [Mazda CX-5 (`MZ18`)](#profile-2-2023-us-mazda-cx-5-mz18) · [Web Console](#minimalist-dark-mode-web-console) · [Porting Guides](#porting-to-other-models--car-brands) · [Architecture](docs/ARCHITECTURE.md)
 
 </div>
 
@@ -36,7 +36,7 @@ The project now ships **two mature, real-car-verified drop-in vehicle profiles**
 
 Prebuilt release kits (no Zig or Swift toolchain required — just supply your own stock backup and pack/flash in 1 minute) are published under [GitHub Releases (`v2.0.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases):
 
-| Comparison | **2021 US Lexus RX350 Base (`20261008RX2`)** | **2023 US Mazda CX-5 (`202603131337MZ17`)** |
+| Comparison | **2021 US Lexus RX350 Base (`20261008RX2`)** | **2023 US Mazda CX-5 (`202603131337MZ18`)** |
 | :--- | :--- | :--- |
 | **Profile Directory** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) |
 | **Real-Car Status** | **Real-Car Verified ✓** (+ independent blind audit) | **Real-Car Verified ✓** (+ dual independent blind audits) |
@@ -44,7 +44,7 @@ Prebuilt release kits (no Zig or Swift toolchain required — just supply your o
 | **Input Ergonomics** | **Direct Touchscreen + Remote Touch Touchpad + D-Pad**<br>Tap floating **Lexus emblem** directly to return to OEM Home | **Commander Rotary Knob**<br>Circular wrap-around navigation |
 | **Tested Dongle Hardware** | **Boyi/Suding `AX1800M` SPI NOR** (Ingenic X1600 + AIC8800D80, `custom:suding` / `dingdingchuangzhan-smartBox`, stock SSID `smartBox-XXXX`, stock IP `192.168.1.101`, flashed SSID `Lexus-wireless`) | **Boyi `AX1800` SPI NAND** (Ingenic X1600, e.g. Jemluse `CTT168-1` / Boyi `BY969D`, `custom:boyiC`, stock IP `192.168.18.9`, flashed SSID `Mazda-wireless`) |
 | **OTA Safety** | **App-layer USTAR `.tar`** into `/usr/data/lib/` (0% brick risk) | **A/B SquashFS partition OTA** (100% stock rollback) |
-| **Key Capabilities** | Unified MRU sorting, press-again instant cancel, 1.0s long-press remove, dual-layer live device name sync (Bluetooth + CarPlay), automatic return to menu after AA disconnect | Full Wireless CarPlay + Android Auto support, unified MRU sorting, circular knob wrap, 4-layer instant cancel, 1.2s long-press remove, automatic return after AA disconnect, car GPS passthrough |
+| **Key Capabilities** | Full Wireless CarPlay + Android Auto support, unified MRU sorting, press-again instant cancel, 1.0s long-press remove, **dual-layer live device name sync (Bluetooth + CarPlay)**, automatic return to menu after AA disconnect | Full Wireless CarPlay + Android Auto support, unified MRU sorting, circular knob wrap, 4-layer instant cancel, 1.2s long-press remove, **dual-layer live device name sync (Bluetooth + CarPlay)**, automatic return after AA disconnect, car GPS passthrough |
 | **Brand Porting Guide** | **[Lexus & Toyota Porting Guide](docs/PORTING_LEXUS.md)** | **[Mazda Porting Guide](docs/PORTING.md)** |
 
 ---
@@ -61,14 +61,14 @@ Built for the **2021 US Lexus RX350 Base** (8" capacitive touchscreen + center c
 
 ---
 
-## Profile 2: 2023 US Mazda CX-5 (`MZ17`)
+## Profile 2: 2023 US Mazda CX-5 (`MZ18`)
 
 Built for the **2023 US Mazda CX-5** (10.25" `1280×480` Mazda Connect + Commander Rotary Knob) on **Boyi AX1800 SPI NAND (`192.168.18.9`)**:
 
 <img src="docs/images/ui-states-en.png" alt="2023 US Mazda CX-5 On-Device UI States" width="100%" />
 
 - **Supports Wireless CarPlay + Android Auto**: Full `cp_aa` dual-protocol support with one-shot AA boot handoff and automatic return to menu after AA disconnects.
-- **Supports full rotary-knob ergonomics**: Circular wrap-around navigation, 4-layer press-again instant cancel, 1.2s long-press inline removal, and native car GPS passthrough.
+- **Supports full rotary-knob ergonomics & live device name sync**: Circular wrap-around navigation, 4-layer press-again instant cancel, 1.2s long-press inline removal, dual-layer Bluetooth + CarPlay live device name sync, and native car GPS passthrough.
 - **Supports reversible A/B OTA**: Full quick-start & build steps in **[profiles/mazda-cx5-2023-us/README.md](profiles/mazda-cx5-2023-us/README.md)**.
 
 ---
@@ -85,12 +85,17 @@ Both profiles include a zero-CDN, offline-ready minimalist dark-mode Web Console
 
 ---
 
-## Porting to Other Models in the Same Brand
+## Porting to Other Models & Car Brands
+
+Both profiles now share complete core feature parity (dual protocol, live device name sync, MRU sorting, instant cancel, inline delete, AA auto-return, and dark Web Console). When adapting to **another car brand**, **first choose your starting profile by your dongle's hardware platform**:
+
+- Dongle Admin IP is **`http://192.168.1.101/` (`AX1800M` SPI NOR)** → Start from [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) (includes touchscreen + touchpad + rotary support)
+- Dongle Admin IP is **`http://192.168.18.9/` (`AX1800` SPI NAND)** → Start from [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) (reuse `rx350_menu.c`'s touch handler if your head unit has a touchscreen)
 
 | Brand Family | Covered Models & Topics | Guide |
 | :--- | :--- | :--- |
 | **Lexus & Toyota Family** | RX 12.3", ES, NX, IS, UX, GX, LX, Camry, RAV4, Highlander, Corolla, Sienna, Tundra; `800×480` / `1280×480` / `1280×720` / `1920×720`; Remote Touch tuning; AX1800M SPI NOR vs AX1800 NAND | **[docs/PORTING_LEXUS.md](docs/PORTING_LEXUS.md)** |
-| **Mazda Family** | Mazda3, CX-30, CX-50, CX-60, CX-90, CX-9, MX-5; `1280×480` / `800×480` / `1920×720`; custom logos/SSIDs/English UI; offset discovery on other Boyi AX1800 builds | **[docs/PORTING.md](docs/PORTING.md)** |
+| **Mazda Family & Other Brands** | Mazda3, CX-30, CX-50, CX-60, CX-90, CX-9, MX-5, plus Honda/BMW/Subaru/Audi; `1280×480` / `800×480` / `1920×720`; custom logos/SSIDs/English UI; offset discovery on other Boyi AX1800 builds | **[docs/PORTING.md](docs/PORTING.md)** |
 | **Architecture & RE Deep Dive** | x264 Baseline patch, Toyota `special_count=1`, 4-layer cancel, dual-layer live name sync, AX1800M init hooks, 64 MiB RAM governance | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** |
 
 ---

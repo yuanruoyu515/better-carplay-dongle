@@ -20,14 +20,14 @@
 #include "mazda_render_v4.h"
 
 /*
- * libmazda_menu V4.0 (202603131337MZ9)
- *   - Dynamic Multi-Device Apple x Mazda Selection Menu (1280x480)
- *   - On-device genuine Apple SF Pro + PingFang SC renderer + libsdvenc (x264) lazy-cached encoder
+ * libmazda_menu V4.4 (202603131337MZ18)
+ *   - Dynamic Multi-Device Minimalist Mazda Selection Menu (1280x480)
+ *   - On-device renderer + libsdvenc (x264 Baseline) lazy-cached IDR encoder
  *   - Active Targeted Bluetooth MAC Reconnect (via libmazda_name.so -> sdsdk 0x00412fd0)
- *   - Automatic Device Discovery & Persistence (/usr/data/mazda_devices.txt)
- *     Sorted: CarPlay first (by most recently used), then Android Auto (by most recently used)
- *   - Unified CarPlay-channel waiting + "+ 连接其他设备" achromatic pairing mode
- *   - Smart AA Disconnect Auto-Return Watchdog (8s/15s grace + instant iPhone unlock)
+ *   - Dual-Layer Live Device Name Sync: AirPlayReceiverSessionStart clientName hook + BT name refresh
+ *   - Automatic Device Discovery & Unified MRU Persistence (/usr/data/mazda_devices.txt)
+ *   - Circular rotary wrap-around, 4-layer press-again cancel, 1.2s long-press delete
+ *   - Smart AA Disconnect Auto-Return Watchdog (12s/20s grace + instant iPhone unlock)
  */
 
 #define ASSETS_V4_PATH  "/etc/mazda_assets_v4.bin"
@@ -56,6 +56,7 @@
 #define ADDR_SD_GET_SCREEN_MODE     0x00419230u /* getScreenModeFromInitMode(AirPlayModeChanges *) */
 #define ADDR_SD_BORROW_FLAG         0x005680e8u /* screen_borrow_front_flag */
 #define ADDR_SD_BORROW_REF          0x005680ecu /* screen_borrow_count_ref */
+#define ADDR_SD_AP_SESSION_START    0x00473930u /* OSStatus AirPlayReceiverSessionStart(session, startInfo) */
 #define EXPECTED_SD_HID0            0x3c1c0014u /* lui gp, 0x14 */
 #define EXPECTED_SD_HID1            0x279ceab8u /* addiu gp, gp, -5448 */
 #define EXPECTED_SD_HID2            0x0399e021u /* addu gp, gp, t9 */
@@ -64,6 +65,10 @@
 #define EXPECTED_SD_GSM1            0x24020001u /* li v0, 1 */
 #define EXPECTED_SD_GSM2            0x14620007u /* bne v1, v0, +0x28 */
 #define EXPECTED_SD_GSM3            0x24050003u /* li a1, 3 */
+#define EXPECTED_SD_AP0             0x3c1c0010u /* lui gp, 0x10 */
+#define EXPECTED_SD_AP1             0x279ca800u /* addiu gp, gp, -0x5800 */
+#define EXPECTED_SD_AP2             0x0399e021u /* addu gp, gp, t9 */
+#define EXPECTED_SD_AP3             0x8f9981b0u /* lw t9, -0x7e50(gp) */
 
 /* Verified return offsets in libSdCommon.so BtServicePrivate::msgProc */
 #define LIBSD_OFF_REJECT_LINK_SET   0x0000dcd4u /* jalr at 0xdccc: rejected phone path */
@@ -72,6 +77,7 @@
 /* Function pointer typedefs */
 typedef void (*ScreenCallbackFn)(void *cb, const uint8_t *data, int len, int is_sps_pps);
 typedef const uint8_t *(*CFDictGetDataFn)(const void *dict, const void *key, void *buf, size_t max_len, size_t *out_len, int *out_err);
+typedef int  (*OrigApStartFn)(void *inSession, const void *inStartInfo);
 typedef int  (*SendCmdFn)(const char *cmd);
 typedef int  (*PropGetStrFn)(const char *key, char *val);
 typedef int  (*PropSetIntFn)(const char *key, int val);
@@ -108,6 +114,7 @@ typedef struct {
 
 static int g_active  = 0; /* 1 when sdDongle is in CarPlay menu mode (link_type==0) */
 static int g_aa_mode = 0; /* 1 when sdDongle is in live AA mode (link_type==1) */
+static OrigApStartFn g_orig_ap_start = NULL;
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_db_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -356,7 +363,12 @@ static int compare_devices_cp_first(const void *a, const void *b) {
     return 0;
 }
 
-static void upsert_saved_device(const char *mac_in, int proto, const char *raw_name) {
+static int is_generic_bt_placeholder(const char *name) {
+    if (!name || !name[0]) return 1;
+    return (strcasecmp(name, "iPhone") == 0 || strcasecmp(name, "Android") == 0);
+}
+
+static void upsert_saved_device_ex(const char *mac_in, int proto, const char *raw_name, int is_authoritative) {
     char mac12[13];
     if (!normalize_mac12(mac_in, mac12)) return;
     if (proto != PROTO_CP && proto != PROTO_AA) return;
@@ -382,7 +394,14 @@ static void upsert_saved_device(const char *mac_in, int proto, const char *raw_n
         devs[found].proto = proto;
         devs[found].last_used = max_seq + 1;
         if (clean_name[0]) {
-            snprintf(devs[found].name, sizeof(devs[found].name), "%s", clean_name);
+            /* Do not let generic BT Classic "iPhone" downgrade a specific live CarPlay name */
+            int block_downgrade = (!is_authoritative &&
+                                   proto == PROTO_CP &&
+                                   is_generic_bt_placeholder(clean_name) &&
+                                   !is_generic_bt_placeholder(devs[found].name));
+            if (!block_downgrade) {
+                snprintf(devs[found].name, sizeof(devs[found].name), "%s", clean_name);
+            }
         }
     } else {
         int slot = count;
@@ -412,21 +431,33 @@ static void upsert_saved_device(const char *mac_in, int proto, const char *raw_n
     snprintf(tmp, sizeof(tmp), "%s.tmp.%d", DEVICES_DB_PATH, (int)getpid());
     FILE *f = fopen(tmp, "w");
     if (f) {
+        int io_ok = 1;
         for (int i = 0; i < count; i++) {
-            fprintf(f, "%s|%s|%u|%s\n",
-                    devs[i].mac,
-                    devs[i].proto == PROTO_CP ? "cp" : "aa",
-                    devs[i].last_used,
-                    devs[i].name);
+            if (fprintf(f, "%s|%s|%u|%s\n",
+                        devs[i].mac,
+                        devs[i].proto == PROTO_CP ? "cp" : "aa",
+                        devs[i].last_used,
+                        devs[i].name) < 0) {
+                io_ok = 0;
+                break;
+            }
         }
-        fflush(f);
-        fsync(fileno(f));
-        fclose(f);
-        rename(tmp, DEVICES_DB_PATH);
-        mlog("DB: saved device %s (%s) [%s]", mac12, proto == PROTO_CP ? "cp" : "aa",
-             clean_name[0] ? clean_name : "kept");
+        if (io_ok && (fflush(f) != 0 || fsync(fileno(f)) != 0)) io_ok = 0;
+        if (fclose(f) != 0) io_ok = 0;
+        if (io_ok) {
+            rename(tmp, DEVICES_DB_PATH);
+            mlog("DB: saved device %s (%s) [%s] (auth=%d)", mac12, proto == PROTO_CP ? "cp" : "aa",
+                 clean_name[0] ? clean_name : "kept", is_authoritative);
+        } else {
+            unlink(tmp);
+            mlog("DB: ERROR saving %s (ENOSPC/IO) -> kept existing DB intact", mac12);
+        }
     }
     pthread_mutex_unlock(&g_db_mu);
+}
+
+static void upsert_saved_device(const char *mac_in, int proto, const char *raw_name) {
+    upsert_saved_device_ex(mac_in, proto, raw_name, 0);
 }
 
 static int delete_saved_device(const char *mac_in) {
@@ -1438,6 +1469,43 @@ static int install_trampoline(uintptr_t addr, void *target_fn, const char *label
     return 0;
 }
 
+/*
+ * Live CarPlay iOS device name capture (hooks AirPlayReceiverSessionStart at 0x00473930):
+ * Reads exact live clientName from inStartInfo[0] and clientDeviceID (48-bit MAC) at inSession+0xc0,
+ * updating mazda_devices.txt authoritatively even if iOS BT Classic only advertised generic "iPhone".
+ */
+static int my_sd_AirPlayReceiverSessionStart(void *inSession, const void *inStartInfo) {
+    if (inSession && inStartInfo) {
+        uint64_t dev_id = 0;
+        memcpy(&dev_id, (const uint8_t *)inSession + 0xc0, sizeof(dev_id));
+        const char *client_name = NULL;
+        memcpy(&client_name, inStartInfo, sizeof(client_name));
+        if (client_name && client_name[0]) {
+            char mac12[13] = {0};
+            if (dev_id != 0) {
+                snprintf(mac12, sizeof(mac12), "%012llX",
+                         (unsigned long long)(dev_id & 0xFFFFFFFFFFFFULL));
+            } else {
+                pthread_mutex_lock(&g_mu);
+                snprintf(mac12, sizeof(mac12), "%s", g_cur_bt_mac);
+                pthread_mutex_unlock(&g_mu);
+            }
+            if (strlen(mac12) == 12) {
+                char clean[96];
+                v4_clean_device_name(client_name, clean, sizeof(clean));
+                if (clean[0]) {
+                    mlog("AirPlay live name: mac=[%s] clientName=[%s]", mac12, clean);
+                    upsert_saved_device_ex(mac12, PROTO_CP, clean, 1);
+                    if (g_active) {
+                        reload_menu_rows_safe();
+                    }
+                }
+            }
+        }
+    }
+    return g_orig_ap_start ? g_orig_ap_start(inSession, inStartInfo) : 0;
+}
+
 /* ==================== On-Device libsdvenc (x264) Encoder & Cache ==================== */
 
 static void rgba_to_i420_fast(const uint8_t *rgba,
@@ -2112,18 +2180,44 @@ static void mazda_menu_init(void) {
         return;
     }
 
-    /* M2 fix: verify BOTH trampolines atomically BEFORE patching either one! */
+    /* M2 fix: verify BOTH core trampolines atomically BEFORE patching either one! */
     static const uint32_t exp_hid[4] = { EXPECTED_SD_HID0, EXPECTED_SD_HID1, EXPECTED_SD_HID2, EXPECTED_SD_HID3 };
     static const uint32_t exp_gsm[4] = { EXPECTED_SD_GSM0, EXPECTED_SD_GSM1, EXPECTED_SD_GSM2, EXPECTED_SD_GSM3 };
+    static const uint32_t exp_ap[4]  = { EXPECTED_SD_AP0,  EXPECTED_SD_AP1,  EXPECTED_SD_AP2,  EXPECTED_SD_AP3  };
     if (verify_trampoline_words(ADDR_SD_CMD_HID_PROC_EXT, exp_hid, "sdDongle HID") != 0 ||
         verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") != 0 ||
         install_trampoline(ADDR_SD_CMD_HID_PROC_EXT, (void *)my_sd_cmdHidMsgProcExt, "sdDongle HID") != 0 ||
         install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0) {
-        mlog("libmazda_menu V4.3: trampoline install failed -> FAIL-OPEN to factory UI");
+        mlog("libmazda_menu V4.4: trampoline install failed -> FAIL-OPEN to factory UI");
         v4_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
         return;
+    }
+
+    /* Live CarPlay iOS device name sync: relocate AirPlayReceiverSessionStart (0x00473930) prologue */
+    if (verify_trampoline_words(ADDR_SD_AP_SESSION_START, exp_ap, "sdDongle AirPlayStart") == 0) {
+        uint32_t *ap_stub = (uint32_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
+                                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (ap_stub != MAP_FAILED) {
+            ap_stub[0] = 0x3c190047u;     /* lui   t9, 0x0047 */
+            ap_stub[1] = 0x37393930u;     /* ori   t9, t9, 0x3930 */
+            ap_stub[2] = EXPECTED_SD_AP0; /* lui   gp, 0x0010 */
+            ap_stub[3] = EXPECTED_SD_AP1; /* addiu gp, gp, -0x5800 */
+            ap_stub[4] = EXPECTED_SD_AP2; /* addu  gp, gp, t9 */
+            ap_stub[5] = EXPECTED_SD_AP3; /* lw    t9, -0x7e50(gp) */
+            ap_stub[6] = 0x3c020047u;     /* lui   v0, 0x0047 */
+            ap_stub[7] = 0x34423940u;     /* ori   v0, v0, 0x3940 */
+            ap_stub[8] = 0x00400008u;     /* jr    v0 */
+            ap_stub[9] = 0x00000000u;     /* nop */
+            __builtin___clear_cache((char *)ap_stub, (char *)ap_stub + 40);
+#ifdef SYS_cacheflush
+            syscall(SYS_cacheflush, (void *)ap_stub, 40, 3);
+#endif
+            (void)mprotect(ap_stub, 4096, PROT_READ | PROT_EXEC);
+            g_orig_ap_start = (OrigApStartFn)ap_stub;
+            (void)install_trampoline(ADDR_SD_AP_SESSION_START, (void *)my_sd_AirPlayReceiverSessionStart, "sdDongle AirPlayStart");
+        }
     }
 
     g_active = 1;
@@ -2137,5 +2231,5 @@ static void mazda_menu_init(void) {
     set_bt_idle_flag(1);
 
     reload_menu_rows_safe();
-    mlog("libmazda_menu V4.3: ACTIVE in %s (Dynamic Device Menu, rows=%d)", exe, g_row_count);
+    mlog("libmazda_menu V4.4: ACTIVE in %s (MZ18 Dynamic Device Menu, rows=%d)", exe, g_row_count);
 }

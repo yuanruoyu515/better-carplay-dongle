@@ -1,4 +1,4 @@
-# 2023 美版 Mazda CX-5 成熟落地方案 (`202603131337MZ17`)
+# 2023 美版 Mazda CX-5 成熟落地方案 (`202603131337MZ18`)
 
 面向 **2023 款美版马自达 CX-5（10.25 英寸 `1280×480` Mazda Connect 宽屏，纯中控 Commander 旋钮）** 与 **博易 `AX1800` SPI NAND 盒子**（Ingenic X1600，实测为 Jemluse `CTT168-1` / 博易 `BY969D` 同平台，`platform:AX1800` / `custom:boyiC`，默认后台 `192.168.18.9`，A/B 分区 SquashFS OTA）的开箱即用方案，已完成多轮真车验证与双轮独立盲审。
 
@@ -10,7 +10,7 @@
 
 - **支持无线 CarPlay + 无线 Android Auto 双协议**：完整启用 `cp_aa` 双协议，配合一次性 `.next_boot_aa` 启动机制与断连自动回选单，多机切换顺畅稳定。
 - **内置现代简约纯黑 `1280×480` 多设备选单**：支持统一 MRU 最近使用排序（CarPlay 与 Android Auto 合并置顶）、旋钮首尾循环、原位再按四层秒撤、1.2 秒长按原地移除、新设备独立配对模式。
-- **支持定向蓝牙主动唤起**：按目标蓝牙 MAC 从口袋直接唤起指定手机，并将蓝牙 CoD 设为车载音频（`0x240420`），安卓端正确显示汽车图标。
+- **支持定向蓝牙主动唤起与双层实时设备名同步**：按目标蓝牙 MAC 从口袋直接唤起指定手机，并将蓝牙 CoD 设为车载音频（`0x240420`）；同时支持蓝牙层重连自动刷新远程蓝牙名与 CarPlay 层直读 iOS 实时 `clientName`，手机改名后自动同步。
 - **内置现代简约暗黑网页后台（`http://192.168.18.9/`）**：支持 128 KiB 头 + `hsqs` 魔数 + 整包 MD5 浏览器本地预检刷机、一键回主菜单、设备管理与原厂 7 项设置保留。
 - **支持 A/B 分区安全回滚**：所有刷写仅写备用分区，随时可用原厂 `.bin` 无损回滚。
 
@@ -18,7 +18,7 @@
 
 ## 方式一：使用 GitHub Release 预编译包（推荐，免装 Zig / Swift）
 
-1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `mazda-cx5-2023-us-v2.0.0-202603131337MZ17.tar.gz` 并解压；
+1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `mazda-cx5-2023-us-v2.0.0-202603131337MZ18.tar.gz` 并解压；
 2. 将你自己盒子备份的原厂固件放到 `factory/BY_202603131337.bin` 并解包：
 
 ```bash
@@ -35,12 +35,12 @@ python3 scripts/build_ota.py \
   --factory-ota factory/BY_202603131337.bin \
   --rootfs factory/rootfs \
   --ximage factory/xImage \
-  --version 202603131337MZ17 \
+  --version 202603131337MZ18 \
   --ssid Mazda-wireless \
-  --out build/BY_202603131337MZ17_menu.bin
+  --out build/BY_202603131337MZ18_menu.bin
 
 # 连上盒子 Wi-Fi（192.168.18.9）离线刷写
-python3 scripts/flash_ota.py build/BY_202603131337MZ17_menu.bin BY_202603131337MZ17_menu
+python3 scripts/flash_ota.py build/BY_202603131337MZ18_menu.bin BY_202603131337MZ18_menu
 ```
 
 ---
@@ -68,9 +68,9 @@ python3 scripts/build_ota.py \
   --factory-ota factory/BY_202603131337.bin \
   --rootfs factory/rootfs \
   --ximage factory/xImage \
-  --version 202603131337MZ17 \
+  --version 202603131337MZ18 \
   --ssid Mazda-wireless \
-  --out build/BY_202603131337MZ17_menu.bin
+  --out build/BY_202603131337MZ18_menu.bin
 
-python3 scripts/flash_ota.py build/BY_202603131337MZ17_menu.bin BY_202603131337MZ17_menu
+python3 scripts/flash_ota.py build/BY_202603131337MZ18_menu.bin BY_202603131337MZ18_menu
 ```

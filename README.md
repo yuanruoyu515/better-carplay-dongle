@@ -13,10 +13,10 @@
 [![Mazda Verified](https://img.shields.io/badge/Real%20Car%20Tested-2023%20Mazda%20CX--5%20(US)%20%E2%9C%93-30D158?style=flat-square&logo=mazda&logoColor=white)](profiles/mazda-cx5-2023-us/)
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#核心特性)
-[![Release](https://img.shields.io/badge/Release-v2.0.0%20(MZ17%20%2B%20RX2)-F5F5F7?style=flat-square)](#两套开箱即用成熟方案)
+[![Release](https://img.shields.io/badge/Release-v2.0.0%20(MZ18%20%2B%20RX2)-F5F5F7?style=flat-square)](#两套开箱即用成熟方案)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
 
-[两套成熟方案](#两套开箱即用成熟方案) · [雷克萨斯 RX350 方案](#方案一2021-美版-lexus-rx350-baserx2) · [马自达 CX-5 方案](#方案二2023-美版-mazda-cx-5mz17) · [网页后台](#现代简约暗黑网页管理后台) · [同品牌移植指南](#同品牌其他车型移植指南) · [技术架构](docs/ARCHITECTURE.md)
+[两套成熟方案](#两套开箱即用成熟方案) · [雷克萨斯 RX350 方案](#方案一2021-美版-lexus-rx350-baserx2) · [马自达 CX-5 方案](#方案二2023-美版-mazda-cx-5mz18) · [网页后台](#现代简约暗黑网页管理后台) · [其他车型与品牌移植](#同品牌及其他品牌车型移植指南) · [技术架构](docs/ARCHITECTURE.md)
 
 </div>
 
@@ -36,15 +36,15 @@
 
 在 [GitHub Releases (`v2.0.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 中均提供 **免装编译器的预编译套件**（自备原厂备份包即可 1 分钟打包刷入），源码分别独立归档在 `profiles/` 下：
 
-| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX2`)** | **2023 美版 Mazda CX-5 (`202603131337MZ17`)** |
+| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX2`)** | **2023 美版 Mazda CX-5 (`202603131337MZ18`)** |
 | :--- | :--- | :--- |
 | **方案目录** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) |
-| **实车验证状态** | **真车验证完美 ✓**（多轮实车 + 独立代码盲审） | **真车验证完美 ✓**（多轮实车 + 双轮独立盲审） |
+| **实车验证状态** | **真车验证通过 ✓**（多轮实车 + 独立代码盲审） | **真车验证通过 ✓**（多轮实车 + 双轮独立盲审） |
 | **车机屏幕** | 8 英寸 **`800 × 480 @ 30fps`**（Toyota `special_count=1`） | 10.25 英寸 **`1280 × 480`** Mazda Connect |
 | **交互方式** | **直触屏 + Remote Touch 触摸板 + 方向键/按键**<br>直接点悬浮 **Lexus 车标** 回原车界面（无冗余文字） | **纯中控 Commander 旋钮**<br>顺/逆时针首尾循环遍历 |
 | **实测盒子硬件（底层）** | **Boyi/Suding `AX1800M` SPI NOR**（Ingenic X1600 + AIC8800D80，`custom:suding` / `dingdingchuangzhan-smartBox`，原厂默认热点 `smartBox-XXXX`，后台 `192.168.1.101`，刷后热点 `Lexus-wireless`） | **Boyi `AX1800` SPI NAND**（Ingenic X1600，Jemluse `CTT168-1` / 博易 `BY969D` 等，`custom:boyiC`，原厂后台 `192.168.18.9`，刷后热点 `Mazda-wireless`） |
 | **OTA 刷写机制** | **纯应用层 USTAR `.tar`**（仅解压 `/usr/data/lib/`，0% 变砖风险） | **A/B 双分区 SquashFS 镜像**（100% 支持原厂回滚） |
-| **核心能力** | 支持统一 MRU 排序、原位再点秒撤、1.0s 长按删设备、蓝牙与 CarPlay 双层实时设备名同步、AA 断连自动回选单 | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、旋钮首尾循环、四层原位秒撤、1.2s 长按删设备、AA 断连自动回选单、原车 GPS 透传 |
+| **核心能力** | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、原位再点秒撤、1.0s 长按删设备、**蓝牙与 CarPlay 双层实时设备名同步**、AA 断连自动回选单 | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、旋钮首尾循环、四层原位秒撤、1.2s 长按删设备、**蓝牙与 CarPlay 双层实时设备名同步**、AA 断连自动回选单、原车 GPS 透传 |
 | **同品牌移植指南** | **[雷克萨斯 / 丰田全系移植指南](docs/PORTING_LEXUS.md)** | **[马自达全系移植指南](docs/PORTING.md)** |
 
 ---
@@ -61,14 +61,14 @@
 
 ---
 
-## 方案二：2023 美版 Mazda CX-5（`MZ17`）
+## 方案二：2023 美版 Mazda CX-5（`MZ18`）
 
 专为 **2023 美版马自达 CX-5（10.25 寸 `1280×480` 宽屏，纯中控 Commander 旋钮）** 与 **Boyi AX1800 SPI NAND（`192.168.18.9`）** 打造：
 
 <img src="docs/images/ui-states-zh.png" alt="2023 美版 Mazda CX-5 车机端 4 种交互状态" width="100%" />
 
-- **支持无线 CarPlay + Android Auto 双协议直连**：在原单协议盒子上完整支持 `cp_aa` 双协议，配合一次性 AA 启动与断连自动回选单，顺畅切换多台 iPhone 与 Android 手机。
-- **支持纯旋钮流畅操控**：支持旋钮首尾循环遍历、原位再按四层秒撤、1.2 秒长按原地移除设备，并完整保留原车 GPS 透传。
+- **支持无线 CarPlay + Android Auto 双协议直连**：完整支持 `cp_aa` 双协议，配合一次性 AA 启动与断连自动回选单，顺畅切换多台 iPhone 与 Android 手机。
+- **支持纯旋钮流畅操控与实时设备名同步**：支持旋钮首尾循环遍历、原位再按四层秒撤、1.2 秒长按原地移除、蓝牙与 CarPlay 双层实时设备名同步，并完整保留原车 GPS 透传。
 - **支持 A/B 安全分区回滚**：完整构建与刷写说明见 **[profiles/mazda-cx5-2023-us/README.md](profiles/mazda-cx5-2023-us/README.md)**。
 
 ---
@@ -86,15 +86,18 @@
 
 ---
 
-## 同品牌其他车型移植指南
+## 同品牌及其他品牌车型移植指南
 
-如果你是同品牌其他车型（不同屏幕比例、触控/旋钮/触摸板差异）或想换其他品牌车标，直接查阅对应的详细移植手册：
+两套方案底层能力已完全对齐。如果你希望移植到**其他车型或任意其他汽车品牌**，**先按你手里盒子的硬件平台选起点目录**，再调整分辨率、车标与交互方式：
+
+- 手里的盒子后台在 **`http://192.168.1.101/`（`AX1800M` SPI NOR）** → 以 [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) 为起点（自带触屏 + 触摸板 + 旋钮支持）
+- 手里的盒子后台在 **`http://192.168.18.9/`（`AX1800` SPI NAND）** → 以 [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) 为起点（若你的车机带触屏，可直接复用 `rx350_menu.c` 的触屏命中逻辑）
 
 | 目标品牌 / 车系 | 覆盖范围 | 移植手册 |
 | :--- | :--- | :--- |
 | **雷克萨斯 & 丰田全系** | RX 12.3" / ES / NX / IS / UX / GX / LX、Camry / RAV4 / Highlander / Corolla / Sienna / Tundra；`800×480` / `1280×480` / `1280×720` / `1920×720`；Remote Touch 触摸板调参；AX1800M SPI NOR vs AX1800 NAND 区分 | **[docs/PORTING_LEXUS.md](docs/PORTING_LEXUS.md)** |
-| **马自达全系** | Mazda3 / CX-30 / CX-50 / CX-60 / CX-90 / CX-9 / MX-5；`1280×480` / `800×480` / `1920×720`；自定义车标/SSID/英文界面；其他 Boyi AX1800 盒子偏移核对 | **[docs/PORTING.md](docs/PORTING.md)** |
-| **底层架构与逆向笔记** | x264 Baseline 热补丁、Toyota `special_count=1`、四层秒撤、双层实时改名同步、AX1800M 三级 init 注入、64 MiB 内存治理 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** |
+| **马自达全系 & 其他品牌** | Mazda3 / CX-30 / CX-50 / CX-60 / CX-90 / CX-9 / MX-5，以及 Honda / BMW / Subaru / Audi 等其他品牌；`1280×480` / `800×480` / `1920×720`；自定义车标/SSID/英文界面；其他 Boyi AX1800 盒子偏移核对 | **[docs/PORTING.md](docs/PORTING.md)** |
+| **底层架构与逆向笔记** | x264 Baseline 热补丁、Toyota `special_count=1`、四层秒撤、双层实时设备名同步、AX1800M 三级 init 注入、64 MiB 内存治理 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** |
 
 ---
 
@@ -111,7 +114,7 @@ better-carplay-dongle/
 │   │   ├── web/                           # 暗黑后台 + 动态 IP 安全 CGI
 │   │   ├── scripts/                       # build_assets.swift, build_ota.py, flash_ota.py
 │   │   └── assets/                        # Lexus 车标与 CarPlay/AA 图标
-│   └── mazda-cx5-2023-us/                 # 成熟方案 2：2023 美版 Mazda CX-5 (MZ17 / AX1800 SPI NAND)
+│   └── mazda-cx5-2023-us/                 # 成熟方案 2：2023 美版 Mazda CX-5 (MZ18 / AX1800 SPI NAND)
 │       ├── README.md                      # 预编译包 & 源码编译速查
 │       ├── src/                           # mazda_menu.c, mazda_render_v4.h, mazda_name.c
 │       ├── web/                           # 暗黑后台 + 安全 CGI

@@ -2,7 +2,7 @@
 
 本文记录 **Better CarPlay Dongle v2.0** 在同一君正 **Ingenic X1600 MIPS32r2** 芯片家族的两种主流无线 CarPlay 盒子变体上的关键逆向发现与工程实现细节：
 
-- **平台 A — Boyi AX1800 SPI NAND（`192.168.18.9`）**：2023 美版 Mazda CX-5 (`202603131337MZ17`，`1280×480` 纯旋钮，A/B 双 16 MiB LZO SquashFS 分区）
+- **平台 A — Boyi AX1800 SPI NAND（`192.168.18.9`）**：2023 美版 Mazda CX-5 (`202603131337MZ18`，`1280×480` 纯旋钮，A/B 双 16 MiB LZO SquashFS 分区）
 - **平台 B — Boyi/Suding AX1800M SPI NOR（`192.168.1.101`）**：2021 美版 Lexus RX350 Base (`20261008RX2`，`800×480` 触屏 + Remote Touch 触摸板，应用层 `.tar` OTA 至 3.4 MiB JFFS2 `/usr/data`)
 
 ---
@@ -38,9 +38,9 @@
 ## 3. 定向蓝牙主动连接、四层秒撤与双层实时改名同步
 
 - **定向主动回连（`sdsdk`）**：Hook `/usr/bin/sdsdk` 的 `AT#CC (0x004110d0)` 与 `hfp_auto_conn_cb (0x004103ac)`，当目标 MAC 文件存在时，先调用 `cancel_autoconn_timer (0x00410814)`，再直接调用原厂 `do_connect_device(mac12, 12) (0x00412fd0)` 主动从口袋唤起指定手机。
-- **双层实时手机改名同步（RX2 新增，iOS + Android 全覆盖）**：
-  - **蓝牙层（`sdsdk` `0x0040ebcc`）**：原厂 `sdsdk` 在重连已配对设备时会检查 `sd.db` 缓存 `dev->name[0]`，非空就跳过 `HCI_Remote_Name_Request (0x0419)`，导致手机改名后永远显示旧名字。在 `librx350_name.so` 中将 `0x0040ebcc` 的 `beqz $v0, 0x40ec4c`（`0x1040001f`）补丁为无条件跳转 `b 0x40ec4c`（`0x1000001f`），每次重连异步刷新远程蓝牙名并写回 `sd.db`，全程保留蓝牙配对密钥。
-  - **CarPlay 层（`sdDongle` `AirPlayReceiverSessionStart` `0x00472b90`）**：针对 iOS 16+ 隐私机制在蓝牙经典层仅报泛型 `"iPhone"` 的现象，挂钩 `AirPlayReceiverSessionStart` 读取 `inStartInfo->clientName`（`+0x0`）与 `inSession->clientDeviceID`（`+0xc0`）做权威更新，并禁止蓝牙层泛型 `"iPhone"` 反向降级已保存的真实设备名。
+- **双层实时设备名同步（两套方案均已内置，iOS + Android 全覆盖）**：
+  - **蓝牙层（`sdsdk` `0x0040ebcc`）**：原厂 `sdsdk` 在重连已配对设备时会检查 `sd.db` 缓存 `dev->name[0]`，非空就跳过 `HCI_Remote_Name_Request (0x0419)`。在 `libmazda_name.so` / `librx350_name.so` 中将 `0x0040ebcc` 的 `beqz $v0, 0x40ec4c`（`0x1040001f`）调整为无条件跳转 `b 0x40ec4c`（`0x1000001f`），每次重连异步刷新远程蓝牙名并写回 `sd.db`，全程保留蓝牙配对密钥。
+  - **CarPlay 层（`sdDongle` `AirPlayReceiverSessionStart`：Mazda `0x00473930` / RX350 `0x00472b90`）**：挂钩 `AirPlayReceiverSessionStart` 读取 `inStartInfo->clientName`（`+0x0`）与 `inSession->clientDeviceID`（`+0xc0`）做权威更新，并阻止蓝牙层泛型 `"iPhone"` 反向覆盖真实设备名。
 - **四层原位取消（打断连接与配对）**：写静默锁封死 `sdsdk` 回拨 + `BtServicePrivate::msgProc` 硬拦截并踢 `AT#CD/AT#P0` + `prop_set_int` 阻断 `link_type=1` + 后台三次调用 `hostapd_cli`/`wpa_cli disassociate` 踢掉在途 Wi-Fi 会话。
 - **严防 Android Auto 被误判为 CarPlay**：严格只认 Apple 专属 `00000000DECAFADE` 与 `SIFF5A`，且已识别 `PROTO_AA` 时硬禁止覆盖为 `PROTO_CP`。
 

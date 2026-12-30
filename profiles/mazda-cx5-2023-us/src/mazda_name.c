@@ -35,6 +35,11 @@
 #define EXPECTED_COD_INSN       0x24020008u /* li v0, 0x08 (Hands-Free) */
 #define PATCHED_COD_INSN        0x24020020u /* li v0, 0x20 (Car Audio -> CoD 0x240420) */
 
+/* Force HCI_Remote_Name_Request (0x0419) on every BT reconnect even when sd.db has a cached name */
+#define ADDR_SDSDK_NAME_SKIP    0x0040ebccu
+#define EXPECTED_NAME_SKIP      0x1040001fu /* beqz $v0, 0x40ec4c */
+#define PATCHED_NAME_SKIP       0x1000001fu /* b    0x40ec4c (always refresh remote BT name) */
+
 #define ADDR_SDSDK_CANCEL_TIMER 0x00410814u /* void cancel_autoconn_timer(void) */
 #define ADDR_SDSDK_CONNECT_MAC  0x00412fd0u /* int do_connect_device(const char *mac12, int len) */
 #define ADDR_SDSDK_AT_CC        0x004110d0u /* void at_cc_handler(void) */
@@ -115,14 +120,15 @@ static void my_at_cc_handler(void) {
 }
 
 static void my_hfp_autoconn_handler(void *arg) {
+    CancelTimerFn cancel_timer = (CancelTimerFn)ADDR_SDSDK_CANCEL_TIMER;
     if (access(BT_IDLE_FLAG_PATH, F_OK) == 0) {
-        CancelTimerFn cancel_timer = (CancelTimerFn)ADDR_SDSDK_CANCEL_TIMER;
         cancel_timer();
         nlog("hfp_autoconn suppressed (menu in quiet ST_IDLE)");
         return;
     }
     static char s_mac[13];
     if (read_target_mac(s_mac)) {
+        cancel_timer();
         char logbuf[96];
         snprintf(logbuf, sizeof(logbuf), "hfp_autoconn -> targeted BT connect [%s]", s_mac);
         nlog(logbuf);
@@ -248,6 +254,18 @@ static void mazda_name_init(void) {
         }
     }
 
-    /* 2. Install targeted MAC connect hooks */
+    /* 2. Patch 0x0040ebcc so sdsdk refreshes remote BT name via HCI 0x0419 on every reconnect */
+    uint32_t *name_insn = (uint32_t *)ADDR_SDSDK_NAME_SKIP;
+    if (*name_insn == EXPECTED_NAME_SKIP) {
+        uintptr_t page = (uintptr_t)name_insn & ~(uintptr_t)4095u;
+        if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
+            *name_insn = PATCHED_NAME_SKIP;
+            flush_icache(name_insn, 4);
+            (void)mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
+            nlog("patched sdsdk remote-name refresh at 0x0040ebcc: beqz -> b (live BT name sync)");
+        }
+    }
+
+    /* 3. Install targeted MAC connect hooks */
     install_bt_connect_hooks();
 }

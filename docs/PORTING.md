@@ -1,9 +1,9 @@
 # 移植指南：马自达全系与其他同平台盒子（Mazda & Boyi AX1800 Porting Guide）
 
-本仓库现已提供 **两套真车完整验证的成熟方案**，按品牌与硬件平台选择对应的移植手册：
+本仓库现已提供 **两套核心能力完全对齐、真车完整验证的成熟方案**。**任意品牌车型移植时，请先按你手里盒子的硬件平台选择基准目录**：
 
-- **马自达全系（CX-5 / Mazda3 / CX-30 / CX-50 / CX-60 / CX-9 / MX-5）与 Boyi AX1800 NAND (`192.168.18.9`)**：继续阅读本文。
-- **雷克萨斯 / 丰田全系（RX / ES / NX / IS / UX / Camry / RAV4 / Highlander 等）与 Boyi/Suding AX1800M SPI NOR (`192.168.1.101`)**：请参阅 **[docs/PORTING_LEXUS.md](PORTING_LEXUS.md)**。
+- **盒子后台在 `http://192.168.18.9/`（Boyi `AX1800` SPI NAND）**（马自达全系及使用该平台盒子的其他品牌）→ 以 [`profiles/mazda-cx5-2023-us/`](../profiles/mazda-cx5-2023-us/) 为起点，继续阅读本文。
+- **盒子后台在 `http://192.168.1.101/`（Boyi/Suding `AX1800M` SPI NOR）**（雷克萨斯 / 丰田全系及使用该平台盒子的其他品牌）→ 以 [`profiles/lexus-rx350-2021-us/`](../profiles/lexus-rx350-2021-us/) 为起点，参阅 **[docs/PORTING_LEXUS.md](PORTING_LEXUS.md)**。
 
 ---
 
@@ -89,8 +89,8 @@ python3 profiles/mazda-cx5-2023-us/scripts/find_offsets.py /path/to/your/unpacke
 
 | 目标文件 | 需要核对的符号 / 补丁点 | 在本仓库中的定义位置 |
 | :--- | :--- | :--- |
-| `/usr/bin/sdDongle` | `cmdHidMsgProcExt`（前 4 条指令）、`getScreenModeFromInitMode`（前 4 条指令）、`FakeAuto` 退出地址范围、`screen_borrow_front_flag` | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` 顶部 `#define ADDR_SD_*` 与 `EXPECTED_SD_*` |
-| `/usr/bin/sdsdk` | CoD `li v0, 0x08`（`0x24020008` → `0x24020020`）、`cancel_autoconn_timer`、`do_connect_device`、`AT#CC`、`hfp_auto_conn_cb` | `profiles/mazda-cx5-2023-us/src/mazda_name.c` 顶部 `#define ADDR_SDSDK_*` |
+| `/usr/bin/sdDongle` | `cmdHidMsgProcExt`（前 4 条指令）、`getScreenModeFromInitMode`（前 4 条指令）、`AirPlayReceiverSessionStart`（前 4 条指令）、`FakeAuto` 退出地址范围、`screen_borrow_front_flag` | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` 顶部 `#define ADDR_SD_*` 与 `EXPECTED_SD_*` |
+| `/usr/bin/sdsdk` | CoD `li v0, 0x08`（`0x24020008` → `0x24020020`）、远程蓝牙名刷新（`0x0040ebcc` `beqz` → `b`）、`cancel_autoconn_timer`、`do_connect_device`、`AT#CC`、`hfp_auto_conn_cb` | `profiles/mazda-cx5-2023-us/src/mazda_name.c` 顶部 `#define ADDR_SDSDK_*` |
 | `/usr/lib/libsdvenc.so` | `h264_soft_new_video_encoder_handle` 内部传入 `"high"` 字符串的 `addiu` 指令（改为指向 `"baseline"`） | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` `v4_preflight_libsdvenc()` |
 | `/usr/lib/libSdCommon.so` | `BtServicePrivate::msgProc` 内调用 `prop_set_int("persist.sys.link.type", ...)` 的两处返回偏移 | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` `LIBSD_OFF_REJECT_LINK_SET` / `LIBSD_OFF_SWITCH_AA_SET` |
 
