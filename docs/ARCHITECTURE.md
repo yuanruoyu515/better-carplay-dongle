@@ -1,6 +1,6 @@
 # 技术架构与逆向工程笔记
 
-本文记录 **Mazda Wireless Bridge（`202603131337MZ17`）** 在 **Ingenic X1600 / Boyi AX1800（MIPS32r2 小端硬浮点，64 MiB RAM，16 MiB A/B LZO SquashFS）** 上的关键逆向发现与工程实现细节。
+本文记录 **Better CarPlay Dongle（`202603131337MZ17`）** 在 **Ingenic X1600 / Boyi AX1800（MIPS32r2 小端硬浮点，64 MiB RAM，16 MiB A/B LZO SquashFS）** 上的关键逆向发现与工程实现细节。
 
 ---
 

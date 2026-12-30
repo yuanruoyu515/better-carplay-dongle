@@ -75,7 +75,7 @@ def parse_ota_header(ota_bytes: bytes) -> dict:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Build custom Boyi AX1800 / Mazda Wireless Bridge OTA image")
+    ap = argparse.ArgumentParser(description="Build Better CarPlay Dongle (Boyi AX1800) OTA image")
     ap.add_argument("--factory-ota", required=True, help="Path to your stock factory OTA .bin (used for CRC self-test)")
     ap.add_argument("--rootfs", required=True, help="Path to unpacked stock rootfs directory")
     ap.add_argument("--ximage", required=True, help="Path to stock xImage kernel extracted from factory OTA")
