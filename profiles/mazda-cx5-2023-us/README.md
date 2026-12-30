@@ -1,0 +1,76 @@
+# 2023 美版 Mazda CX-5 成熟落地方案 (`202603131337MZ17`)
+
+面向 **2023 款美版马自达 CX-5（10.25 英寸 `1280×480` Mazda Connect 宽屏，纯中控 Commander 旋钮）** 与 **博易 AX1800 SPI NAND 盒子（`192.168.18.9`，A/B 分区 SquashFS OTA）** 的开箱即用方案，已完成多轮真车验证与双轮独立盲审。
+
+> 想适配其他马自达车型（Mazda3 / CX-30 / CX-50 / CX-60 / MX-5 等）？参阅 **[马自达同品牌移植指南](../../docs/PORTING.md)**。
+
+---
+
+## 核心特性
+
+- **解锁无线 Android Auto + 保留无线 CarPlay**：将原厂写死的 `box_type=cp` 解锁为 `cp_aa`，采用一次性 `.next_boot_aa` 启动机制，不卡死、不互抢。
+- **纯黑 OLED 原生 `1280×480` 多设备选单**：统一 MRU 最近使用排序（CarPlay + Android Auto 合并置顶）、旋钮首尾循环、原位再按四层秒撤、1.2 秒长按 `#FF453A` 防误删确认、新设备配对防旧机抢连。
+- **定向蓝牙主动唤起**：Hook `sdsdk` `AT#CC` 与 `hfp_autoconn`，直接从口袋按 MAC 唤起指定手机，并修补蓝牙 CoD 为 `0x240420`（车载音频）以在安卓端显示汽车图标。
+- **Apple 暗黑风网页后台（`http://192.168.18.9/`）**：内置 128 KiB 头 + `hsqs` 魔数 + 整包 MD5 浏览器本地刷机预检、一键回主菜单、设备管理与原厂 7 项设置保留。
+- **A/B 分区安全回滚**：所有刷写仅写备用分区，随时可用原厂 `.bin` 无损回滚。
+
+---
+
+## 方式一：使用 GitHub Release 预编译包（推荐，免装 Zig / Swift）
+
+1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `mazda-cx5-2023-us-v2.0.0-202603131337MZ17.tar.gz` 并解压；
+2. 将你自己盒子备份的原厂固件放到 `factory/BY_202603131337.bin` 并解包：
+
+```bash
+dd if=factory/BY_202603131337.bin of=factory/xImage bs=1 skip=131072 count=3088448
+dd if=factory/BY_202603131337.bin of=factory/rootfs.squashfs bs=1 skip=$((131072 + 3088448))
+unsquashfs -d factory/rootfs factory/rootfs.squashfs
+
+# 将预编译产物复制到 build/ 后直接打包 OTA
+mkdir -p build
+cp -R prebuilt/mips build/mips
+cp -R prebuilt/v4_assets build/v4_assets
+
+python3 scripts/build_ota.py \
+  --factory-ota factory/BY_202603131337.bin \
+  --rootfs factory/rootfs \
+  --ximage factory/xImage \
+  --version 202603131337MZ17 \
+  --ssid Mazda-wireless \
+  --out build/BY_202603131337MZ17_menu.bin
+
+# 连上盒子 Wi-Fi（192.168.18.9）离线刷写
+python3 scripts/flash_ota.py build/BY_202603131337MZ17_menu.bin BY_202603131337MZ17_menu
+```
+
+---
+
+## 方式二：从源码完整构建（macOS）
+
+前置依赖：`brew install zig squashfs llvm`
+
+```bash
+cd profiles/mazda-cx5-2023-us
+mkdir -p build/mips
+
+# 1) 生成 1280x480 图标精灵与 4-bit 字库
+swift scripts/build_assets.swift --ssid "Mazda-wireless" --logo "assets/mazda_clean.svg"
+
+# 2) 交叉编译 MIPS32r2 硬浮点动态库（GLIBC 2.22）
+zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra \
+  src/mazda_name.c -o build/mips/libmazda_name.so -ldl
+
+zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra \
+  src/mazda_menu.c -o build/mips/libmazda_menu.so -lpthread -ldl -lm
+
+# 3) 打包 CRC 自检通过的 A/B OTA 镜像并刷写
+python3 scripts/build_ota.py \
+  --factory-ota factory/BY_202603131337.bin \
+  --rootfs factory/rootfs \
+  --ximage factory/xImage \
+  --version 202603131337MZ17 \
+  --ssid Mazda-wireless \
+  --out build/BY_202603131337MZ17_menu.bin
+
+python3 scripts/flash_ota.py build/BY_202603131337MZ17_menu.bin BY_202603131337MZ17_menu
+```

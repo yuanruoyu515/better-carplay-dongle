@@ -1,0 +1,1404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>Lexus-wireless</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #111113;
+  --surface-elevated: #1c1c1e;
+  --surface-press: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.11);
+  --divider: rgba(255, 255, 255, 0.08);
+  --text: #f5f5f7;
+  --text-secondary: #98989d;
+  --text-tertiary: #636366;
+  --danger: #ff453a;
+  --danger-bg: rgba(255, 69, 58, 0.12);
+  --danger-border: rgba(255, 69, 58, 0.36);
+  --ok: #30d158;
+  --radius-card: 20px;
+  --radius-btn: 14px;
+  --scrollbar-track: #0b0b0d;
+  --scrollbar-thumb: #48484a;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  font: 100%/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; }
+  ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wrap {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: max(28px, env(safe-area-inset-top) + 18px) 18px max(40px, env(safe-area-inset-bottom) + 28px);
+}
+
+/* Header */
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 0 24px;
+}
+
+.emblem {
+  width: 68px;
+  height: 68px;
+  margin-bottom: 12px;
+  filter: drop-shadow(0 6px 18px rgba(255, 255, 255, 0.06));
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-optical-sizing: auto;
+}
+
+.meta-row {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 8px rgba(48, 209, 88, 0.55);
+  flex: none;
+}
+
+.dot.offline {
+  background: var(--text-tertiary);
+  box-shadow: none;
+}
+
+.sep { opacity: 0.35; }
+
+/* Sections */
+.section {
+  margin-bottom: 22px;
+}
+
+.section-label {
+  margin: 0 0 8px 14px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Quick actions */
+.action-pad {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-btn);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 12px 16px;
+  transition: transform 100ms ease-out, background-color 140ms ease, opacity 140ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-primary {
+  background: #f5f5f7;
+  color: #000000;
+  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 58px;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.btn-primary .sub {
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: rgba(0, 0, 0, 0.62);
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  width: 100%;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.btn-danger-ghost {
+  background: transparent;
+  color: var(--danger);
+  border-color: transparent;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  border-radius: 10px;
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+.btn-danger-solid {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* Grouped rows */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 11px 16px;
+  position: relative;
+}
+
+.row + .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 1px;
+  background: var(--divider);
+}
+
+.row-btn {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+  touch-action: manipulation;
+}
+
+.row-btn:hover { background: rgba(255, 255, 255, 0.04); }
+.row-btn:active { background: var(--surface-press); }
+
+.row-title {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.row-sub {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.row-danger .row-title { color: var(--danger); }
+
+/* Device rows */
+.dev-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.proto-tag {
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.dev-meta {
+  min-width: 0;
+}
+
+.dev-name {
+  font-size: 0.95rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-mac {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+
+.empty-state {
+  padding: 20px 16px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.card-foot {
+  margin: 8px 14px 0;
+  font-size: 0.76rem;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+/* Native dark selects */
+.select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: right;
+  text-align-last: right;
+  padding: 6px 22px 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+select:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.45);
+  outline-offset: 2px;
+}
+
+select option {
+  background: #1c1c1e;
+  color: #f5f5f7;
+}
+
+.chev {
+  position: absolute;
+  right: 4px;
+  pointer-events: none;
+  color: var(--text-tertiary);
+  width: 14px;
+  height: 14px;
+}
+
+/* Collapsible help */
+details.help {
+  margin-top: 10px;
+  padding: 0 14px;
+}
+
+details.help summary {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+details.help summary::-webkit-details-marker { display: none; }
+
+details.help .help-body {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--divider);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+details.help p { margin: 0 0 6px; }
+details.help p:last-child { margin-bottom: 0; }
+details.help strong { color: var(--text); font-weight: 500; }
+
+/* Local OTA uploader */
+.ota-box {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ota-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.btn-mini {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.btn-mini:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); }
+
+.ota-progress-wrap {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ota-progress-wrap.active { display: flex; }
+
+.progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #f5f5f7;
+  border-radius: 999px;
+  transition: width 120ms linear;
+}
+
+.ota-status {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native Modal Dialog */
+dialog {
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
+  background: rgba(28, 28, 30, 0.92);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  color: var(--text);
+  width: min(340px, calc(100vw - 36px));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dlg-body {
+  padding: 22px 20px 18px;
+  text-align: center;
+}
+
+.dlg-body h1 {
+  margin: 0 0 8px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.dlg-body p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.dlg-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--divider);
+}
+
+.dlg-actions button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.975rem;
+  font-weight: 500;
+  min-height: 48px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.dlg-actions button + button {
+  border-left: 1px solid var(--divider);
+}
+
+.dlg-actions button:hover { background: rgba(255, 255, 255, 0.06); }
+.dlg-actions button:active { background: rgba(255, 255, 255, 0.1); }
+.dlg-actions button.confirm-danger { color: var(--danger); font-weight: 600; }
+
+/* Floating toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom) + 14px);
+  transform: translate(-50%, 16px);
+  opacity: 0;
+  pointer-events: none;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(36, 36, 38, 0.9);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 50;
+  white-space: nowrap;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Footer */
+.footer {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.gh-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, transform 100ms ease-out;
+}
+
+.gh-link:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.gh-link:active { transform: scale(0.97); }
+
+.footer-note {
+  font-size: 0.74rem;
+  color: var(--text-tertiary);
+}
+
+/* Accessibility & Reduced Motion/Transparency */
+@media (prefers-reduced-motion: reduce) {
+  .btn, .toast, .gh-link, .progress-fill {
+    transition: none;
+  }
+  .btn:active, .gh-link:active { transform: none; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .card, dialog, .toast {
+    background: #141416;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+  dialog::backdrop {
+    background: rgba(0, 0, 0, 0.85);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <svg class="emblem" viewBox="0 0 64 46" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="lxG" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#F5F5F7"/>
+          <stop offset="55%" stop-color="#D1D1D6"/>
+          <stop offset="100%" stop-color="#8E8E93"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="23" rx="28" ry="19" stroke="url(#lxG)" stroke-width="3.2"/>
+      <path d="M35.5 8.5 L20.5 31.5 C19.4 33.1 20.5 35 22.5 35 H51.5" stroke="url(#lxG)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h1>Lexus-wireless</h1>
+    <div class="meta-row" aria-live="polite">
+      <span class="dot" id="statusDot"></span>
+      <span id="versionLabel">正在读取设备信息…</span>
+      <span class="sep" id="carSep" hidden>·</span>
+      <span id="carLabel" hidden></span>
+    </div>
+  </header>
+
+  <section class="section" aria-label="快捷控制">
+    <h2 class="section-label">快捷控制</h2>
+    <div class="card">
+      <div class="action-pad">
+        <button type="button" class="btn btn-primary" id="btnReturnMenu">
+          <span>回到主菜单切换页面</span>
+          <span class="sub">强制重置当前通道并重启至车机设备选单</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="btnReboot">仅重启盒子</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-label="已保存设备">
+    <h2 class="section-label">已保存设备</h2>
+    <div class="card" id="devicesCard">
+      <div class="empty-state">正在读取已保存设备…</div>
+    </div>
+    <p class="card-foot">在车机主菜单中，也可长按中控旋钮 1.2 秒原地移除任意设备。</p>
+  </section>
+
+  <section class="section" aria-label="连接与音频设置">
+    <h2 class="section-label">连接与音频设置</h2>
+    <div class="card">
+      <div class="row">
+        <label class="row-title" for="audioRate">音频流模式</label>
+        <span class="select-wrap">
+          <select id="audioRate">
+            <option value="44100">CD (44.1 kHz)</option>
+            <option value="48000">DVD (48 kHz)</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <label class="row-title" for="audioDelay">音频延时</label>
+        <span class="select-wrap">
+          <select id="audioDelay">
+            <option value="400">400 ms</option>
+            <option value="500">500 ms</option>
+            <option value="600">600 ms</option>
+            <option value="700">700 ms</option>
+            <option value="800">800 ms</option>
+            <option value="900">900 ms</option>
+            <option value="1000">1000 ms</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <label class="row-title" for="wifiChannel">5 GHz 热点频段</label>
+        <span class="select-wrap">
+          <select id="wifiChannel">
+            <option value="36">UNII-1 · 36 (5.180 GHz)</option>
+            <option value="40">UNII-1 · 40 (5.200 GHz)</option>
+            <option value="44">UNII-1 · 44 (5.220 GHz)</option>
+            <option value="48">UNII-1 · 48 (5.240 GHz)</option>
+            <option value="149">UNII-3 · 149 (5.745 GHz)</option>
+            <option value="153">UNII-3 · 153 (5.765 GHz)</option>
+            <option value="157">UNII-3 · 157 (5.785 GHz)</option>
+            <option value="161">UNII-3 · 161 (5.805 GHz)</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <label class="row-title" for="delayTimer">启动延时</label>
+        <span class="select-wrap">
+          <select id="delayTimer">
+            <option value="0">0 s</option>
+            <option value="5">5 s</option>
+            <option value="10">10 s</option>
+            <option value="15">15 s</option>
+            <option value="20">20 s</option>
+            <option value="30">30 s</option>
+            <option value="40">40 s</option>
+            <option value="50">50 s</option>
+            <option value="60">60 s</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <label class="row-title" for="autoDisplay">强制显示</label>
+        <span class="select-wrap">
+          <select id="autoDisplay">
+            <option value="1">开启</option>
+            <option value="0">关闭</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <label class="row-title" for="showUi">后台模式</label>
+        <span class="select-wrap">
+          <select id="showUi">
+            <option value="0">开启</option>
+            <option value="1">关闭</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <label class="row-title" for="carGps">同步车机 GPS</label>
+        <span class="select-wrap">
+          <select id="carGps">
+            <option value="0">开启</option>
+            <option value="1">关闭</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+    </div>
+
+    <details class="help">
+      <summary>参数说明 ▾</summary>
+      <div class="help-body">
+        <p><strong>音频延时</strong>：数值越小音画越同步，过低可能产生电流杂音，建议 600–1000 ms。</p>
+        <p><strong>强制显示</strong>：开启后点火自动切入盒子选单与 CarPlay 画面。</p>
+        <p><strong>后台模式</strong>：默认关闭以显示设备选单；仅在排查车机黑屏/花屏时开启。</p>
+        <p><strong>同步车机 GPS</strong>：将原车 GNSS 定位透传给手机，提高地库与高架定位精度。</p>
+      </div>
+    </details>
+  </section>
+
+  <section class="section" aria-label="系统维护">
+    <h2 class="section-label">系统维护</h2>
+    <div class="card">
+      <div class="ota-box">
+        <div class="ota-top">
+          <div>
+            <div class="row-title">本地固件升级</div>
+            <div class="row-sub" id="otaFileHint">选择 .bin / .tar 固件包更新应用层（零变砖风险）</div>
+          </div>
+          <input type="file" id="otaFile" class="file-input" accept=".bin,.tar,application/octet-stream">
+          <button type="button" class="btn btn-mini" id="btnPickOta">选择文件</button>
+        </div>
+        <div class="ota-progress-wrap" id="otaProgressWrap">
+          <div class="progress-track"><div class="progress-fill" id="otaFill"></div></div>
+          <div class="ota-status" id="otaStatus">准备中…</div>
+        </div>
+      </div>
+
+      <button type="button" class="row row-btn" id="btnExportLogs">
+        <div>
+          <div class="row-title">导出诊断日志</div>
+          <div class="row-sub">打包下载 /usr/data/log 压缩包</div>
+        </div>
+        <span style="color:var(--text-tertiary);font-size:0.85rem">ZIP</span>
+      </button>
+
+      <button type="button" class="row row-btn" id="btnSwitchP2p">
+        <div>
+          <div class="row-title">切换 Wi-Fi P2P 通道</div>
+          <div class="row-sub">仅在安卓手机无法访问后台时使用</div>
+        </div>
+      </button>
+
+      <button type="button" class="row row-btn row-danger" id="btnFactoryReset">
+        <div>
+          <div class="row-title">恢复出厂设置</div>
+          <div class="row-sub">重置网络与连接参数</div>
+        </div>
+      </button>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <a class="gh-link" href="https://github.com/yuanruoyu515" target="_blank" rel="noopener noreferrer">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+      </svg>
+      <span>github.com/yuanruoyu515</span>
+    </a>
+    <div class="footer-note">Lexus RX350 · 800×480 Dual-Input Custom Firmware</div>
+  </footer>
+</main>
+
+<dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle">
+  <div class="dlg-body">
+    <h1 id="confirmTitle">确认操作</h1>
+    <p id="confirmDesc"></p>
+  </div>
+  <form method="dialog" class="dlg-actions">
+    <button value="cancel" autofocus>取消</button>
+    <button value="confirm" id="confirmOkBtn" class="confirm-danger">确认</button>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  let pendingConfirmAction = null;
+
+  function showToast(msg, duration = 2200) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    if (duration > 0) {
+      toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+    }
+  }
+
+  // Native <dialog> confirmation with Safari closedby="any" fallback
+  const dlg = $('confirmDialog');
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e, d) => {
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOut = false;
+    dlg.addEventListener('pointerdown', (e) => { pressedOut = outside(e, dlg); });
+    dlg.addEventListener('pointerup', (e) => { if (pressedOut && outside(e, dlg)) dlg.close(''); });
+  }
+
+  dlg.addEventListener('close', () => {
+    const val = dlg.returnValue;
+    dlg.returnValue = '';
+    const fn = pendingConfirmAction;
+    pendingConfirmAction = null;
+    if (val === 'confirm' && typeof fn === 'function') fn();
+  });
+
+  function openConfirm({ title, desc, okText = '确认', danger = true, onConfirm }) {
+    $('confirmTitle').textContent = title;
+    $('confirmDesc').textContent = desc;
+    const okBtn = $('confirmOkBtn');
+    okBtn.textContent = okText;
+    okBtn.className = danger ? 'confirm-danger' : '';
+    pendingConfirmAction = onConfirm;
+    dlg.showModal();
+  }
+
+  function parseKV(text) {
+    const map = {};
+    for (const raw of text.split(/\r?\n/)) {
+      const idx = raw.indexOf(':');
+      if (idx > 0) {
+        const k = raw.slice(0, idx).trim();
+        const v = raw.slice(idx + 1).trim();
+        map[k] = v;
+      }
+    }
+    return map;
+  }
+
+  function setSelectIfValid(id, val) {
+    if (!val) return;
+    const sel = $(id);
+    for (const opt of sel.options) {
+      if (opt.value === val) {
+        sel.value = val;
+        return;
+      }
+    }
+  }
+
+  async function loadSystemInfo() {
+    try {
+      const res = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const kv = parseKV(await res.text());
+      $('statusDot').classList.remove('offline');
+      $('versionLabel').textContent = kv.system_version || '在线';
+      const car = [kv.get_manufacturer, kv.get_model].filter(Boolean).join(' ').trim();
+      if (car) {
+        $('carLabel').textContent = car;
+        $('carSep').hidden = false;
+        $('carLabel').hidden = false;
+      }
+      setSelectIfValid('audioRate', kv.get_audiorate);
+      setSelectIfValid('delayTimer', kv.get_delay_timer);
+      setSelectIfValid('wifiChannel', kv.get_wifi_channel);
+      setSelectIfValid('showUi', kv.get_showui);
+      setSelectIfValid('carGps', kv.get_cargps);
+      setSelectIfValid('audioDelay', kv.audioLatency);
+      setSelectIfValid('autoDisplay', kv.autoDisplay);
+    } catch {
+      $('statusDot').classList.add('offline');
+      $('versionLabel').textContent = '未连接到盒子';
+    }
+  }
+
+  function formatMac(mac12) {
+    return mac12.replace(/(.{2})(?=.)/g, '$1:');
+  }
+
+  function renderDevices(rawText) {
+    const card = $('devicesCard');
+    const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const items = [];
+    for (const line of lines) {
+      const parts = line.split('|');
+      if (parts.length < 4) continue;
+      const mac = parts[0].trim().toUpperCase();
+      const proto = parts[1].trim().toLowerCase();
+      const name = parts.slice(3).join('|').trim() || (proto === 'cp' ? 'iPhone' : 'Android');
+      if (/^[0-9A-F]{12}$/.test(mac)) items.push({ mac, proto, name });
+    }
+    card.textContent = '';
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = '暂无已保存设备，车机将显示 CarPlay / Android Auto 选单';
+      card.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = 'row';
+
+      const left = document.createElement('div');
+      left.className = 'dev-left';
+
+      const tag = document.createElement('span');
+      tag.className = 'proto-tag';
+      tag.textContent = item.proto === 'cp' ? 'CarPlay' : 'Android';
+
+      const meta = document.createElement('div');
+      meta.className = 'dev-meta';
+      const nm = document.createElement('div');
+      nm.className = 'dev-name';
+      nm.textContent = item.name;
+      const mc = document.createElement('div');
+      mc.className = 'dev-mac';
+      mc.textContent = formatMac(item.mac);
+      meta.append(nm, mc);
+
+      left.append(tag, meta);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-danger-ghost';
+      delBtn.textContent = '移除';
+      delBtn.addEventListener('click', () => {
+        openConfirm({
+          title: '移除设备？',
+          desc: `将「${item.name}」从快速选单中移除，下次可通过车机「连接其他设备」重新添加。`,
+          okText: '移除',
+          danger: true,
+          onConfirm: async () => {
+            try {
+              const r = await fetch('/cgi-bin/devices.cgi?del=' + encodeURIComponent(item.mac), {
+                method: 'POST',
+                cache: 'no-store'
+              });
+              if (!r.ok) throw new Error();
+              renderDevices(await r.text());
+              showToast('已移除，回到主菜单后刷新生效');
+            } catch {
+              showToast('移除失败，请重试');
+            }
+          }
+        });
+      });
+
+      row.append(left, delBtn);
+      card.appendChild(row);
+    }
+  }
+
+  async function loadDevices() {
+    try {
+      const res = await fetch('/cgi-bin/devices.cgi', { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      renderDevices(await res.text());
+    } catch {
+      const card = $('devicesCard');
+      card.textContent = '';
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = '无法读取已保存设备列表';
+      card.appendChild(empty);
+    }
+  }
+
+  // Quick control: Return to main menu & Reboot
+  function waitReconnect(label) {
+    let sec = 18;
+    $('statusDot').classList.add('offline');
+    $('versionLabel').textContent = `${label}（约 ${sec}s）`;
+    const timer = setInterval(async () => {
+      sec--;
+      if (sec > 0) {
+        $('versionLabel').textContent = `${label}（约 ${sec}s）`;
+      } else {
+        $('versionLabel').textContent = '正在重新连接…';
+      }
+      if (sec <= 11) {
+        try {
+          const r = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
+          if (r.ok) {
+            clearInterval(timer);
+            await loadSystemInfo();
+            await loadDevices();
+            $('btnReturnMenu').disabled = false;
+            $('btnReboot').disabled = false;
+            showToast('盒子已重启并进入主菜单');
+          }
+        } catch {}
+      }
+      if (sec < -20) {
+        clearInterval(timer);
+        $('btnReturnMenu').disabled = false;
+        $('btnReboot').disabled = false;
+        $('versionLabel').textContent = '请重新连接 Lexus-wireless 热点后刷新';
+      }
+    }, 1000);
+  }
+
+  $('btnReturnMenu').addEventListener('click', async () => {
+    $('btnReturnMenu').disabled = true;
+    $('btnReboot').disabled = true;
+    showToast('正在重置并切回主菜单…', 3500);
+    try {
+      await fetch('/cgi-bin/return_menu.cgi', { method: 'POST', cache: 'no-store' });
+    } catch {}
+    waitReconnect('正在返回主菜单');
+  });
+
+  $('btnReboot').addEventListener('click', async () => {
+    $('btnReturnMenu').disabled = true;
+    $('btnReboot').disabled = true;
+    showToast('正在重启盒子…', 3500);
+    try {
+      await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' });
+    } catch {}
+    waitReconnect('正在重启');
+  });
+
+  // Settings handlers (exact factory CGI contract)
+  async function saveGeneralProps() {
+    const q = `wifi_channel=${encodeURIComponent($('wifiChannel').value)}` +
+              `&delayTimer=${encodeURIComponent($('delayTimer').value)}` +
+              `&showui=${encodeURIComponent($('showUi').value)}` +
+              `&car_gps=${encodeURIComponent($('carGps').value)}&`;
+    try {
+      const r = await fetch('/cgi-bin/setprop.cgi?' + q, { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      showToast('设置已保存');
+    } catch {
+      showToast('保存失败，请检查热点连接');
+    }
+  }
+
+  $('audioRate').addEventListener('change', async () => {
+    try {
+      const r = await fetch(`/cgi-bin/audioselect.cgi?audio_rate=${encodeURIComponent($('audioRate').value)}&`, { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      showToast('音频流模式已保存');
+    } catch { showToast('保存失败'); }
+  });
+
+  $('audioDelay').addEventListener('change', async () => {
+    try {
+      const r = await fetch(`/cgi-bin/setprop.cgi?audio_delay=${encodeURIComponent($('audioDelay').value)}&`, { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      showToast('音频延时已保存');
+    } catch { showToast('保存失败'); }
+  });
+
+  $('autoDisplay').addEventListener('change', async () => {
+    try {
+      const r = await fetch(`/cgi-bin/setprop.cgi?auto_display=${encodeURIComponent($('autoDisplay').value)}&`, { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      showToast('强制显示设置已保存');
+    } catch { showToast('保存失败'); }
+  });
+
+  $('wifiChannel').addEventListener('change', saveGeneralProps);
+  $('delayTimer').addEventListener('change', saveGeneralProps);
+  $('showUi').addEventListener('change', saveGeneralProps);
+  $('carGps').addEventListener('change', saveGeneralProps);
+
+  // Maintenance actions
+  $('btnExportLogs').addEventListener('click', () => {
+    const id = 'rx350_' + Date.now();
+    showToast('正在打包下载日志…');
+    const a = document.createElement('a');
+    a.href = `/cgi-bin/minizip.cgi?logID=${encodeURIComponent(id)}&`;
+    a.download = `${id}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+
+  $('btnSwitchP2p').addEventListener('click', async () => {
+    try {
+      await fetch('/cgi-bin/switch_p2p.cgi', { cache: 'no-store' });
+      showToast('已切换 P2P 通道');
+    } catch {
+      showToast('已发送切换指令');
+    }
+  });
+
+  $('btnFactoryReset').addEventListener('click', () => {
+    openConfirm({
+      title: '恢复出厂设置？',
+      desc: '将重置 Wi-Fi 频段与延时等系统配置，完成后盒子可能断开当前连接。',
+      okText: '恢复出厂',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await fetch('/cgi-bin/factoryreset.cgi?wifi_channel=36&delayTimer=0&', { cache: 'no-store' });
+          showToast('已恢复出厂设置');
+          setTimeout(loadSystemInfo, 1500);
+        } catch {
+          showToast('已发送重置指令');
+        }
+      }
+    });
+  });
+
+  // RFC 1321 binary MD5 for raw Uint8Array (for local OTA .bin verification)
+  function md5Bytes(bytes) {
+    const len = bytes.length;
+    const bitLen = len * 8;
+    const padLen = (((len + 8) >> 6) + 1) << 6;
+    const buf = new Uint8Array(padLen);
+    buf.set(bytes);
+    buf[len] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(padLen - 8, bitLen >>> 0, true);
+    dv.setUint32(padLen - 4, Math.floor(bitLen / 4294967296) >>> 0, true);
+
+    const S = [
+      7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+      5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+      4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+      6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21
+    ];
+    const K = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    const M = new Uint32Array(16);
+
+    for (let off = 0; off < padLen; off += 64) {
+      for (let j = 0; j < 16; j++) M[j] = dv.getUint32(off + j * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) & 15; }
+        else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+        F = (F + A + K[i] + M[g]) >>> 0;
+        A = D; D = C; C = B;
+        B = (B + ((F << S[i]) | (F >>> (32 - S[i])))) >>> 0;
+      }
+      a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0;
+      c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+    }
+
+    const out = new Uint8Array(16);
+    const odv = new DataView(out.buffer);
+    odv.setUint32(0, a0, true); odv.setUint32(4, b0, true);
+    odv.setUint32(8, c0, true); odv.setUint32(12, d0, true);
+    return Array.from(out, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Local OTA flasher matching exact 10KB chunk + MD5 + submition.cgi + reboot.cgi flow
+  const otaFileInput = $('otaFile');
+  $('btnPickOta').addEventListener('click', () => {
+    otaFileInput.value = '';
+    otaFileInput.click();
+  });
+
+  function readFileBytes(file) {
+    if (file.arrayBuffer) {
+      return file.arrayBuffer().then((ab) => {
+        if (ab.byteLength > 0 || file.size === 0) return new Uint8Array(ab);
+        return new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(new Uint8Array(fr.result));
+          fr.onerror = () => reject(new Error('浏览器无法读取所选文件'));
+          fr.readAsArrayBuffer(file);
+        });
+      });
+    }
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(new Uint8Array(fr.result));
+      fr.onerror = () => reject(new Error('浏览器无法读取所选文件'));
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  otaFileInput.addEventListener('change', () => {
+    const file = otaFileInput.files && otaFileInput.files[0];
+    if (!file) return;
+    if (!file.size) {
+      showToast('所选文件大小为 0 字节，请确认文件已下载到本地');
+      return;
+    }
+    const sizeMB = (file.size / 1048576).toFixed(2);
+    openConfirm({
+      title: '刷入本地固件？',
+      desc: `将「${file.name}」（${sizeMB} MB）安装至 /usr/data/lib 并自动重启。刷写期间请勿断电。`,
+      okText: '开始刷写',
+      danger: false,
+      onConfirm: () => flashLocalOta(file)
+    });
+  });
+
+  function validateOtaHeader(bytes, fileSize) {
+    if (bytes.length < 16384) {
+      throw new Error(`文件过小（读取 ${bytes.length} / 声明 ${fileSize} 字节），请确认是完整固件包`);
+    }
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw new Error('文件超过 AX1800M 应用层更新包上限（5 MB）');
+    }
+    const magic = new TextDecoder('ascii').decode(bytes.subarray(257, 262));
+    if (magic !== 'ustar') {
+      throw new Error('格式校验失败：非本设备（AX1800M tar）固件包');
+    }
+    const dec = new TextDecoder('ascii');
+    let off = 0, foundCore = false, entries = 0, sawEof = false;
+    while (off + 512 <= bytes.length) {
+      let zero = true;
+      for (let i = 0; i < 512; i++) { if (bytes[off + i] !== 0) { zero = false; break; } }
+      if (zero) { sawEof = true; break; }
+      if (++entries > 64) throw new Error('固件包条目数超过安全上限（64）');
+      const m = dec.decode(bytes.subarray(off + 257, off + 262));
+      if (m !== 'ustar') throw new Error(`Tar 头部魔数异常（偏移 ${off}）`);
+      // Verify standard tar header checksum
+      const chkStr = dec.decode(bytes.subarray(off + 148, off + 156)).replace(/\0.*/, '').trim();
+      const wantChk = parseInt(chkStr || '0', 8);
+      let sum = 0;
+      for (let i = 0; i < 512; i++) sum += (i >= 148 && i < 156) ? 32 : bytes[off + i];
+      if (!Number.isFinite(wantChk) || sum !== wantChk) {
+        throw new Error(`Tar 头部校验和失败（偏移 ${off}）`);
+      }
+      const typeFlag = bytes[off + 156];
+      if (typeFlag !== 0 && typeFlag !== 0x30 && typeFlag !== 0x35) {
+        throw new Error(`固件包包含不支持的文件类型（0x${typeFlag.toString(16)}）`);
+      }
+      const prefix = dec.decode(bytes.subarray(off + 345, off + 500)).replace(/\0.*/, '');
+      const rawName = dec.decode(bytes.subarray(off, off + 100)).replace(/\0.*/, '');
+      const fullName = prefix ? `${prefix}/${rawName}` : rawName;
+      if (!fullName || fullName.startsWith('/') || fullName.split('/').includes('..')) {
+        throw new Error(`固件包包含非法路径：${fullName}`);
+      }
+      if (fullName === 'sdDongle' || fullName === './sdDongle' || fullName === 'libSdCommon.so') foundCore = true;
+      const szStr = dec.decode(bytes.subarray(off + 124, off + 136)).replace(/\0.*/, '').trim();
+      const sz = parseInt(szStr || '0', 8);
+      if (!Number.isFinite(sz) || sz < 0) throw new Error(`Tar 条目大小异常：${fullName}`);
+      const nextOff = off + 512 + Math.ceil(sz / 512) * 512;
+      if (nextOff > bytes.length) throw new Error(`固件包在「${fullName}」处截断`);
+      off = nextOff;
+    }
+    if (!sawEof && off !== bytes.length) {
+      throw new Error('固件包尾部不完整');
+    }
+    if (!foundCore) {
+      throw new Error('固件包缺少核心组件（sdDongle / libSdCommon.so）');
+    }
+  }
+  async function flashLocalOta(file) {
+    const wrap = $('otaProgressWrap');
+    const fill = $('otaFill');
+    const status = $('otaStatus');
+    const pickBtn = $('btnPickOta');
+    let wakeLock = null;
+
+    wrap.classList.add('active');
+    pickBtn.disabled = true;
+    fill.style.width = '2%';
+    status.textContent = '正在校验固件头与 MD5…';
+
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+      }
+      const bytes = await readFileBytes(file);
+      otaFileInput.value = '';
+      validateOtaHeader(bytes, file.size);
+      const md5Hex = md5Bytes(bytes);
+      const safeName = (file.name.replace(/\.(bin|tar)$/i, '').replace(/[^A-Za-z0-9_-]/g, '_') || 'firmware').slice(0, 48);
+      const CHUNK = 10 * 1024;
+      const total = Math.ceil(bytes.length / CHUNK);
+
+      let lastResp = '';
+      for (let i = 0; i < total; i++) {
+        const chunk = new Blob([bytes.subarray(i * CHUNK, Math.min((i + 1) * CHUNK, bytes.length))]);
+        const fname = i === 0 ? `${safeName}.0` : (i === total - 1 ? `${safeName}:${md5Hex}.2` : `${safeName}.1`);
+
+        let ok = false;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            const fd = new FormData();
+            fd.append('chunk', chunk, fname);
+            const r = await fetch('/cgi-bin/downfile.cgi', { method: 'POST', body: fd });
+            const txt = await r.text();
+            if (r.ok && txt.includes('success')) {
+              lastResp = txt;
+              ok = true;
+              break;
+            }
+          } catch {}
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        if (!ok) throw new Error(`分块 ${i + 1}/${total} 上传失败`);
+
+        if (i % 15 === 0 || i === total - 1) {
+          const pct = Math.round(((i + 1) / total) * 85);
+          fill.style.width = pct + '%';
+          status.textContent = `正在上传 ${Math.round(((i + 1) / total) * 100)}%（${i + 1}/${total}）`;
+        }
+      }
+
+      if (!lastResp.includes('file check success')) {
+        throw new Error('设备端 MD5 校验未通过');
+      }
+
+      fill.style.width = '92%';
+      status.textContent = '上传完成，正在解压部署固件包（约 15 秒，请勿断电）…';
+
+      const subRes = await fetch(`/cgi-bin/submition.cgi?filename=${encodeURIComponent(safeName)}&`, { cache: 'no-store' });
+      const subTxt = await subRes.text();
+      if (!subRes.ok || (!subTxt.includes('success download') && !subTxt.includes('ota update ok'))) {
+        throw new Error('部署固件失败：' + subTxt.slice(0, 60));
+      }
+
+      fill.style.width = '100%';
+      status.textContent = '刷写成功，正在重启至新固件…';
+      showToast('固件升级完成，正在重启', 4000);
+      try { await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' }); } catch {}
+      waitReconnect('正在启动新固件');
+    } catch (err) {
+      status.textContent = '升级中止：' + (err && err.message ? err.message : '未知错误');
+      showToast('固件校验或上传失败');
+      pickBtn.disabled = false;
+    } finally {
+      if (wakeLock) { try { await wakeLock.release(); } catch {} }
+    }
+  }
+
+  loadSystemInfo();
+  loadDevices();
+})();
+</script>
+</body>
+</html>

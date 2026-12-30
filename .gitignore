@@ -1,11 +1,13 @@
-# Local build artifacts & proprietary factory firmware dumps (NEVER commit)
+# Local build artifacts, release tarballs & proprietary factory firmware dumps (NEVER commit)
 build/
 factory/
+release-artifacts/
 *.bin
 *.squashfs
 *.so
 *.o
 *.zip
+*.tar.gz
 *.log
 __pycache__/
 .DS_Store
