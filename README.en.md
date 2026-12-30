@@ -45,7 +45,7 @@ Prebuilt release kits (no Zig or Swift toolchain required — just supply your o
 | **Real-Car Status** | **Real-Car Verified ✓** (+ independent blind audit) | **Real-Car Verified ✓** (+ dual independent blind audits) |
 | **Head Unit Display** | 8" **`800 × 480 @ 30fps`** (Toyota `special_count=1`) | 10.25" **`1280 × 480`** Mazda Connect |
 | **Input Ergonomics** | **Direct Touchscreen + Remote Touch Touchpad + D-Pad**<br>Tap floating **Lexus emblem** directly to return to OEM Home | **Commander Rotary Knob**<br>Circular wrap-around navigation |
-| **Target Dongle** | **AX1800M SPI NOR** (`192.168.1.101`, `Lexus-wireless`) | **AX1800 SPI NAND** (`192.168.18.9`, `Mazda-wireless`) |
+| **Tested Dongle Hardware** | **Boyi/Suding `AX1800M` SPI NOR** (Ingenic X1600 + AIC8800D80, `custom:suding` / `dingdingchuangzhan-smartBox`, stock SSID `smartBox-XXXX`, stock IP `192.168.1.101`, flashed SSID `Lexus-wireless`) | **Boyi `AX1800` SPI NAND** (Ingenic X1600, e.g. Jemluse `CTT168-1` / Boyi `BY969D`, `custom:boyiC`, stock IP `192.168.18.9`, flashed SSID `Mazda-wireless`) |
 | **OTA Safety** | **App-layer USTAR `.tar`** into `/usr/data/lib/` (0% brick risk) | **A/B SquashFS partition OTA** (100% stock rollback) |
 | **Highlights** | Unified MRU sorting, instant cancel, 1.0s long-press delete, **dual-layer live phone rename sync** (`sdsdk` HCI `0x0419` + `AirPlayReceiverSessionStart`), AA watchdog | Unlocks `cp_aa` dual protocol, unified MRU sorting, circular knob wrap, 4-layer cancel, 1.2s long-press delete, AA watchdog, car GPS passthrough |
 | **Brand Porting Guide** | **[Lexus & Toyota Porting Guide](docs/PORTING_LEXUS.md)** | **[Mazda Porting Guide](docs/PORTING.md)** |
@@ -78,7 +78,7 @@ Built for the **2023 US Mazda CX-5** (10.25" `1280×480` Mazda Connect + Command
 
 ## Apple Dark Mode Web Console
 
-Both profiles include a zero-CDN, offline-ready Apple dark-mode Web Console (`http://192.168.18.9/` on Mazda AX1800, `http://192.168.1.101/` on Lexus AX1800M):
+Both profiles include a zero-CDN, offline-ready Apple dark-mode Web Console (the Admin IP is determined by the **dongle hardware platform**, not the car brand: **`http://192.168.18.9/` on `AX1800` NAND dongles**, **`http://192.168.1.101/` on `AX1800M` SPI NOR dongles**):
 
 <img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle Apple Dark Mode Web Console" width="100%" />
 

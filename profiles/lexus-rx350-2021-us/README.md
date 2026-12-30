@@ -1,6 +1,6 @@
 # 2021 美版 Lexus RX350 Base 成熟落地方案 (`20261008RX2`)
 
-面向 **2021 款美版雷克萨斯 RX350 Base（8 英寸 `800×480` 触屏 + 中控 Remote Touch 触摸板）** 与 **博易/速鼎 AX1800M SPI NOR 盒子（`192.168.1.101`，应用层 `.tar` OTA）** 的开箱即用方案，已完成多轮真车验证与独立盲审。
+面向 **2021 款美版雷克萨斯 RX350 Base（8 英寸 `800×480` 触屏 + 中控 Remote Touch 触摸板）** 与 **博易/速鼎 `AX1800M` SPI NOR 盒子**（Ingenic X1600 + AIC8800D80，`platform:AX1800M` / `custom:suding` / `dingdingchuangzhan-smartBox`，默认热点 `smartBox-XXXX`，默认后台 `192.168.1.101`，应用层 `.tar` OTA）的开箱即用方案，已完成多轮真车验证与独立盲审。
 
 > 想适配其他雷克萨斯 / 丰田车型（12.3" 宽屏、ES / NX / IS / UX / Camry / RAV4 等）？参阅 **[雷克萨斯 / 丰田同品牌移植指南](../../docs/PORTING_LEXUS.md)**。
 

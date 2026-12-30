@@ -1,6 +1,6 @@
 # 2023 美版 Mazda CX-5 成熟落地方案 (`202603131337MZ17`)
 
-面向 **2023 款美版马自达 CX-5（10.25 英寸 `1280×480` Mazda Connect 宽屏，纯中控 Commander 旋钮）** 与 **博易 AX1800 SPI NAND 盒子（`192.168.18.9`，A/B 分区 SquashFS OTA）** 的开箱即用方案，已完成多轮真车验证与双轮独立盲审。
+面向 **2023 款美版马自达 CX-5（10.25 英寸 `1280×480` Mazda Connect 宽屏，纯中控 Commander 旋钮）** 与 **博易 `AX1800` SPI NAND 盒子**（Ingenic X1600，实测为 Jemluse `CTT168-1` / 博易 `BY969D` 同平台，`platform:AX1800` / `custom:boyiC`，默认后台 `192.168.18.9`，A/B 分区 SquashFS OTA）的开箱即用方案，已完成多轮真车验证与双轮独立盲审。
 
 > 想适配其他马自达车型（Mazda3 / CX-30 / CX-50 / CX-60 / MX-5 等）？参阅 **[马自达同品牌移植指南](../../docs/PORTING.md)**。
 

@@ -46,7 +46,7 @@
 | **实车验证状态** | **真车验证完美 ✓**（多轮实车 + 独立代码盲审） | **真车验证完美 ✓**（多轮实车 + 双轮独立盲审） |
 | **车机屏幕** | 8 英寸 **`800 × 480 @ 30fps`**（Toyota `special_count=1`） | 10.25 英寸 **`1280 × 480`** Mazda Connect |
 | **交互方式** | **直触屏 + Remote Touch 触摸板 + 方向键/按键**<br>直接点悬浮 **Lexus 车标** 回原车界面（无冗余文字） | **纯中控 Commander 旋钮**<br>顺/逆时针首尾循环遍历 |
-| **对应盒子硬件** | **AX1800M SPI NOR**（后台 `192.168.1.101`，热点 `Lexus-wireless`） | **AX1800 SPI NAND**（后台 `192.168.18.9`，热点 `Mazda-wireless`） |
+| **实测盒子硬件（底层）** | **Boyi/Suding `AX1800M` SPI NOR**（Ingenic X1600 + AIC8800D80，`custom:suding` / `dingdingchuangzhan-smartBox`，原厂默认热点 `smartBox-XXXX`，后台 `192.168.1.101`，刷后热点 `Lexus-wireless`） | **Boyi `AX1800` SPI NAND**（Ingenic X1600，Jemluse `CTT168-1` / 博易 `BY969D` 等，`custom:boyiC`，原厂后台 `192.168.18.9`，刷后热点 `Mazda-wireless`） |
 | **OTA 刷写机制** | **纯应用层 USTAR `.tar`**（仅解压 `/usr/data/lib/`，0% 变砖风险） | **A/B 双分区 SquashFS 镜像**（100% 支持原厂回滚） |
 | **特色能力** | 统一 MRU 排序、原位秒撤、1.0s 长按删设备、**双层实时手机改名同步**（`sdsdk` HCI `0x0419` + `AirPlayReceiverSessionStart`）、AA 断连看门狗 | 解锁 `cp_aa` 双协议、统一 MRU 排序、旋钮首尾循环、四层原位秒撤、1.2s 长按删设备、AA 断连看门狗、原车 GPS 透传 |
 | **同品牌移植指南** | **[雷克萨斯 / 丰田全系移植指南](docs/PORTING_LEXUS.md)** | **[马自达全系移植指南](docs/PORTING.md)** |
@@ -79,7 +79,7 @@
 
 ## Apple 暗黑风网页管理后台
 
-两套方案均内置零外部依赖、离线车内可用的 Apple 暗黑风管理后台（马自达访问 `http://192.168.18.9/`，雷克萨斯访问 `http://192.168.1.101/`）：
+两套方案均内置零外部依赖、离线车内可用的 Apple 暗黑风管理后台（后台 IP 由**盒子硬件本身**决定，与车型无关：**`AX1800` NAND 盒子为 `http://192.168.18.9/`**，**`AX1800M` SPI NOR 盒子为 `http://192.168.1.101/`**）：
 
 <img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle 暗黑风网页控制台" width="100%" />
 
