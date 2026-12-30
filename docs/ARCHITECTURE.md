@@ -18,9 +18,9 @@
 
 ---
 
-## 2. 设备端实时渲染与 H.264 编码踩坑实录
+## 2. 设备端实时渲染与 H.264 编码实现
 
-为了实现动态设备列表（中/英/日混合名称、实时移除、长按红框确认、12 辐 Apple 菊花动画），我们在盒子 MIPS32 CPU 上直接渲染并复用原厂 `/usr/lib/libsdvenc.so`（内嵌 `x264`）实时编码，解决并验证了以下 5 个关键底层问题：
+为了实现动态设备列表（中/英/日混合名称、实时移除、长按红框确认、12 辐加载动画），我们在盒子 MIPS32 CPU 上直接渲染并复用原厂 `/usr/lib/libsdvenc.so`（内嵌 `x264`）实时编码，核心底层实现细节如下：
 
 1. **绕过 `libsdvenc.so` 未使用的未定义符号**
    - 原厂 `libsdvenc.so` 引用了未使用的 `g2d_RGB32ToYUV420Ext`，改用 `dlopen(..., RTLD_LAZY | RTLD_LOCAL)` 并导出桩函数 `int g2d_RGB32ToYUV420Ext(void) { return -1; }`。
@@ -28,8 +28,8 @@
    - `h264_soft_new_video_encoder_handle + 0x1b8` 默认传入 `"high"`（`0x24a5c7a8`），马自达与丰田/雷克萨斯车机解码器均会拒收并在 2 秒后断流。预检时将其精准补丁为同段只读字符串 `"baseline"`（`0x24a5c794`），写完立即 `mprotect` 恢复 `PROT_READ | PROT_EXEC` 并双清指令缓存。
 3. **强制纯 IDR 帧 + 4 字节起始码规范化**
    - 每次编码强置 `pic_in.i_type = 1`（`X264_TYPE_IDR`），只接收 `ntype == 5` 关键帧，并统一规范化为 4 字节 `00 00 00 01`（避免原厂 `video_fake_push_frame_cb` 覆盖前 4 字节破坏 3 字节起始码 IDR 头）。
-4. **规避原厂 `findH264StartCode` 越界读 Bug**
-   - 每次送帧前拷贝到独立发送缓冲（原厂回调会原地加密！）并在 `len` 之后零填充 `128` 字节。
+4. **安全封装发送缓冲（适配 `findH264StartCode`）**
+   - 原厂扫描 SPS/PPS 时会向后多读缓冲区，每次送帧前拷贝到独立发送缓冲（原厂回调会原地加密）并在 `len` 之后零填充 `128` 字节。
 5. **丰田 / 雷克萨斯 `special_count=1` 专有规则（RX350）**
    - 丰田/雷克萨斯车机要求仅在视频流起始发送**一次** AVCC SPS+PPS（`is_sps_pps=1`），之后所有帧均为纯 IDR（`is_sps_pps=0`），否则画面会闪烁或黑屏。
 
@@ -68,4 +68,4 @@
 - **自动释放 `x264` 与画布 RAM**：空闲 12 秒或进入实况后销毁 `x264` 与 RGBA 画布（归还约 10–12 MiB RAM），固定前 6–8 槽位保留空闲焦点 IDR 缓存。
 - **全链路 Fail-Open 防砖**：预检所有资源边界、`libsdvenc.so` 偏移与全部 trampoline 原指令；`custom_sr_init` 同步初始化编码器并在失败时通过重定位原函数桩干净回退原厂 UI 与 HID。
 - **AA 断连看门狗**：独立父进程线程监听 `FakeAuto` 退出点与 `sys.auto.connect.state`（12s / 20s 宽限期，首次冷启 60s），超时直接 `prop_set_int` + 写属性 + `sync()` + `reboot(RB_AUTOBOOT)` 避免大进程 `fork()` OOM。
-- **Web 后台与 CGI 安全**：所有写操作 CGI 强制 `POST` + 动态/白名单 `HTTP_HOST` 与同源 `Origin` 校验；前端本地刷机预检 AX1800 头/MD5 或 USTAR 校验和/路径穿越，兼容 Safari `FileReader` 句柄回收坑。
+- **Web 后台与 CGI 安全**：所有写操作 CGI 强制 `POST` + 动态/白名单 `HTTP_HOST` 与同源 `Origin` 校验；前端本地刷机预检 AX1800 头/MD5 或 USTAR 校验和/路径穿越，完整支持 Safari 与 Chrome 浏览器本地文件读取。

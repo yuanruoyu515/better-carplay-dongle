@@ -63,7 +63,7 @@
 
 1. **替换品牌车标**：把透明背景的 PNG 或 SVG 车标（例如 `toyota_emblem.png`）放到 `profiles/lexus-rx350-2021-us/assets/`；
    - 如果图片**只包含车标本身**（没有下方文字），生成资源时传 `--crop-ratio 1.0`；
-   - 如果像 `lexus_emblem.png` 一样下方带品牌字样，传 `--crop-ratio 0.60` 自动裁掉下方文字并套用 Apple 拉丝银渐变。
+   - 如果像 `lexus_emblem.png` 一样下方带品牌字样，传 `--crop-ratio 0.60` 自动裁掉下方文字并套用拉丝银金属渐变。
 2. **修改蓝牙与 Wi-Fi 热点名称（例如 `Toyota-wireless`）**：
    - [`src/sdsdk_launcher.c`](../profiles/lexus-rx350-2021-us/src/sdsdk_launcher.c)：把 `persist.bt.vendor.name` 与 `persist.sys.wifi.ssid` 改为 `"Toyota-wireless"`（并将一次性标志 `.rx350_name_v1` 换个新名字如 `.rx350_name_v2` 以便清理旧 `sd.db`）；
    - [`src/rx350_name.c`](../profiles/lexus-rx350-2021-us/src/rx350_name.c)：把 `strcat()` 钩子里的 `"Lexus-wireless"` 同步改为 `"Toyota-wireless"`；
