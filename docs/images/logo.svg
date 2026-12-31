@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Better CarPlay Dongle Logo">
+  <defs>
+    <!-- Clip path for Green vertical bar -->
+    <clipPath id="clip-green">
+      <rect x="167" y="85" width="58" height="342" rx="29" ry="29"/>
+    </clipPath>
+    <!-- Clip path for Yellow bottom-right bar -->
+    <clipPath id="clip-yellow">
+      <path d="M 181.2 373.0 L 421.2 231.0 A 29 29 0 1 1 450.8 281.0 L 210.8 423.0 A 29 29 0 1 1 181.2 373.0 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- 1. Google Blue wireless C-arc (tangentially joined behind Red & Yellow) -->
+  <path
+    d="M 234.4 136.7 C 126.8 73.1, 78 136, 78 256 C 78 376, 126.8 438.9, 234.4 375.3"
+    fill="none"
+    stroke="#4285F4"
+    stroke-width="58"
+    stroke-linecap="round"
+  />
+
+  <!-- 2. Google Green vertical bar + Material overlap folds at top & bottom joints -->
+  <rect x="167" y="85" width="58" height="342" rx="29" ry="29" fill="#34A853"/>
+  <g clip-path="url(#clip-green)">
+    <!-- Subtle darker green fold under Red top-left joint -->
+    <path
+      d="M 196 128 L 436 270"
+      fill="none"
+      stroke="#1E8E3E"
+      stroke-width="58"
+      stroke-linecap="round"
+    />
+    <!-- Subtle darker green fold under Yellow bottom-left joint -->
+    <path
+      d="M 196 384 L 436 242"
+      fill="none"
+      stroke="#1E8E3E"
+      stroke-width="58"
+      stroke-linecap="round"
+    />
+  </g>
+
+  <!-- 3. Google Yellow bottom-right bar + Material overlap fold at right tip -->
+  <path
+    d="M 196 398 L 436 256"
+    fill="none"
+    stroke="#FBBC04"
+    stroke-width="58"
+    stroke-linecap="round"
+  />
+  <g clip-path="url(#clip-yellow)">
+    <!-- Subtle darker amber fold under Red right-tip joint -->
+    <path
+      d="M 184 121 L 424 263"
+      fill="none"
+      stroke="#EA8600"
+      stroke-width="58"
+      stroke-linecap="round"
+    />
+  </g>
+
+  <!-- 4. Google Red top-right bar -->
+  <path
+    d="M 196 114 L 436 256"
+    fill="none"
+    stroke="#EA4335"
+    stroke-width="58"
+    stroke-linecap="round"
+  />
+</svg>
