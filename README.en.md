@@ -80,6 +80,8 @@ Both profiles include a zero-CDN, offline-ready minimalist dark-mode Web Console
 <img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle Minimalist Dark Mode Web Console" width="100%" />
 
 - **Supports One-Tap Return to Menu** (`POST /cgi-bin/return_menu.cgi` with Host + same-origin guards)
+- **Supports Operating Mode Switching** (`GET/POST /cgi-bin/config.cgi`): switch between **Dual-Protocol Menu (default)**, **Single-Mode CarPlay** (dedicated minimalist CarPlay Launch Screen with strict CarPlay-only protocol isolation; tapping the Lexus emblem still returns to OEM Home on RX350), and **Single-Mode Android Auto** (boots directly into native Android Auto with an explicit confirmation prompt and Web Console switch-back)
+- **Supports Configurable Auto-Connect Delay**: choose `Off / 5s / 10s / 15s / 20s / 30s` boot delay to automatically reconnect the most recently used device; any knob, touchscreen, or touchpad interaction cancels the pending countdown
 - **Supports Saved Device Management** (up to 8 devices with native `<dialog>` confirmations)
 - **Preserves All Stock Settings** + **Supports Client-Side Verified `.bin` OTA Flashing** (header/checksum/MD5 pre-validation, Safari & Chrome support, Screen Wake Lock) + **One-Click Diagnostic Log ZIP Export**
 

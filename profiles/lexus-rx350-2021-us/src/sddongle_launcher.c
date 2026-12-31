@@ -9,7 +9,7 @@
  * 1. Cleans up any stale recon binary (/usr/data/lib/sdDongle.orig) to maximize JFFS2 headroom.
  * 2. Applies one-time initial defaults (only on first install, never clobbering Web Admin settings)
  *    plus one-shot targeted AA boot handoff (/usr/data/.next_boot_aa).
- * 3. Overlays Apple x Lexus dark-mode Web Admin into /tmp/shttpd and swaps lighttpd safely
+ * 3. Overlays modern dark-mode Web Admin into /tmp/shttpd and swaps lighttpd safely
  *    (validates config with `lighttpd -tt` first and auto-falls back to /etc/lighttpd.conf on error!).
  * 4. Preloads /tmp/lib/librx350_menu.so and execs /usr/data/lib/orig/sdDongle
  *    (basename == "sdDongle" so S32carplay_init's `pidof sdDongle` watchdog always matches).
@@ -30,7 +30,7 @@ static void apply_boot_config(void) {
     (void)symlink("/tmp/rx350_menu.log", "/usr/data/log/rx350_menu.log");
 
     /* Report custom RX350 firmware version in sys.system.version */
-    (void)system("setprop sys.system.version \"20261008RX2\" >/dev/null 2>&1");
+    (void)system("setprop sys.system.version \"20261008RX3\" >/dev/null 2>&1");
 
     /* M5 fix: only apply recommended defaults ONCE on first RX350 install, preserving Web Admin edits! */
     if (access("/usr/data/.rx350_defaults_v1", F_OK) != 0) {
@@ -43,8 +43,34 @@ static void apply_boot_config(void) {
         if (fd >= 0) close(fd);
     }
 
-    /* One-shot targeted Android Auto boot handoff */
-    if (access("/usr/data/.next_boot_aa", F_OK) == 0) {
+    /* Check persistent operating mode (/usr/data/dongle_config.txt) */
+    int is_aa_only = 0;
+    {
+        FILE *cf = fopen("/usr/data/dongle_config.txt", "r");
+        if (cf) {
+            char line[64];
+            while (fgets(line, sizeof(line), cf)) {
+                size_t len = strlen(line);
+                while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+                if (strcmp(line, "mode=aa_only") == 0) {
+                    is_aa_only = 1;
+                    break;
+                }
+            }
+            fclose(cf);
+        }
+    }
+
+    if (is_aa_only) {
+        unlink("/usr/data/.next_boot_aa");
+        unlink("/tmp/.rx350_target_mac");
+        unlink("/tmp/.rx350_bt_idle");
+        (void)system("setprop persist.sys.link.type 1 >/dev/null 2>&1; setprop persist.suding.connect.type auto >/dev/null 2>&1; sync");
+        FILE *pf = fopen("/usr/data/property/persist.sys.link.type", "w");
+        if (pf) { fputs("1", pf); fflush(pf); fsync(fileno(pf)); fclose(pf); }
+        FILE *cf2 = fopen("/usr/data/property/persist.suding.connect.type", "w");
+        if (cf2) { fputs("auto", cf2); fflush(cf2); fsync(fileno(cf2)); fclose(cf2); }
+    } else if (access("/usr/data/.next_boot_aa", F_OK) == 0) {
         char mac[32] = {0};
         FILE *f = fopen("/usr/data/.next_boot_aa", "r");
         if (f) {
@@ -89,10 +115,12 @@ static void deploy_web_admin_overlay(void) {
         "for f in /etc/shttpd/cgi-bin/*; do "
         "  base=$(basename \"$f\"); "
         "  ln -sf \"$f\" \"/tmp/shttpd/cgi-bin/$base\"; "
-        "done && "
-        "cp -f /usr/data/lib/web/devices.cgi /tmp/shttpd/cgi-bin/devices.cgi && "
-        "cp -f /usr/data/lib/web/return_menu.cgi /tmp/shttpd/cgi-bin/return_menu.cgi && "
-        "chmod 755 /tmp/shttpd/cgi-bin/devices.cgi /tmp/shttpd/cgi-bin/return_menu.cgi && "
+        "done; "
+        "for f in devices.cgi return_menu.cgi config.cgi; do "
+        "  if [ -f \"/usr/data/lib/web/$f\" ]; then "
+        "    cp -f \"/usr/data/lib/web/$f\" \"/tmp/shttpd/cgi-bin/$f\" && chmod 755 \"/tmp/shttpd/cgi-bin/$f\"; "
+        "  fi; "
+        "done; "
         "sed 's|server.document-root.*|server.document-root = \"/tmp/shttpd\"|' /etc/lighttpd.conf > /tmp/lighttpd_rx350.conf && "
         "if lighttpd -tt -f /tmp/lighttpd_rx350.conf >/dev/null 2>&1; then "
         "  (i=0; while [ $i -lt 30 ]; do "

@@ -20,8 +20,12 @@
 #include "rx350_render.h"
 
 /*
- * librx350_menu V1.1 (20261008RX2 — 2021 US Lexus RX350 Base 800x480)
- *   - Dynamic Multi-Device Apple x Lexus Selection Menu (800x480 @ 30fps)
+ * librx350_menu V1.2 (20261008RX3 — 2021 US Lexus RX350 Base 800x480)
+ *   - Dynamic Multi-Device Modern Minimalist Lexus Selection Menu (800x480 @ 30fps)
+ *   - Configurable Operating Modes (/usr/data/dongle_config.txt):
+ *       * menu    : Dual-protocol multi-device menu with optional 5–30s boot auto-connect
+ *       * cp_only : Dedicated CarPlay Launch Screen + strict CarPlay-only protocol isolation
+ *       * aa_only : Direct native Android Auto (no menu UI, watchdog disabled)
  *   - Unified MRU device sorting (CarPlay & Android Auto combined, "+ 连接其他设备" last)
  *   - Dual Input Support:
  *       1. Direct 8-inch Touchscreen (hidType 4, 0..800 x 0..480): tap to connect/cancel,
@@ -38,6 +42,7 @@
 #define ASSETS_PATH     "/usr/data/lib/rx350_assets.bin"
 #define FONT_PATH       "/usr/data/lib/rx350_font.bin"
 #define DEVICES_DB_PATH "/usr/data/rx350_devices.txt"
+#define CONFIG_PATH     "/usr/data/dongle_config.txt"
 #define LOG_PATH        "/tmp/rx350_menu.log"
 #define LOG_ROTATE_PATH "/tmp/rx350_menu.log.1"
 #define LOG_MAX_BYTES   65536
@@ -124,6 +129,12 @@ enum TargetProto {
     PROTO_AA  = 2
 };
 
+enum OpMode {
+    MODE_MENU    = 0, /* Dual-protocol multi-device menu (default) */
+    MODE_CP_ONLY = 1, /* Dedicated CarPlay-only launch screen */
+    MODE_AA_ONLY = 2  /* Direct native Android Auto (no menu UI) */
+};
+
 typedef struct {
     char     mac[16];  /* 12 uppercase hex chars */
     int      proto;    /* PROTO_CP or PROTO_AA */
@@ -134,9 +145,12 @@ typedef struct {
 #define MAX_SAVED_DEVS 8
 #define MAX_MENU_ROWS  4
 
-static int g_active  = 0; /* 1 when sdDongle is in CarPlay menu mode (link_type==0) */
+static int g_active  = 0; /* 1 when sdDongle is in CarPlay menu/cp_only mode (link_type==0) */
 static int g_aa_mode = 0; /* 1 when sdDongle is in live AA mode (link_type==1) */
+static int g_op_mode = MODE_MENU;
+static int g_autoconn_delay_s = 0; /* 0 (off), 5, 10, 15, 20, 30 */
 static volatile int g_menu_failed = 0; /* H1 fix: runtime encoder fail-open without mutating g_active */
+#define MENU_LIVE() (g_active && !g_menu_failed)
 static OrigCmdHidFn  g_orig_cmd_hid = NULL;
 static OrigApStartFn g_orig_ap_start = NULL;
 
@@ -168,7 +182,7 @@ static volatile int      g_bt_gate_sent = 0;
 static volatile int      g_bt_opened = 0;
 static volatile int      g_screen_running = 0;
 static volatile int      g_live_session_started = 0;
-static volatile int      g_commit_worker_active = 0;
+static int               g_commit_worker_count = 0; /* M5 fix: refcount under g_mu */
 static volatile int      g_initial_force_done = 0;
 static volatile int      g_kick_idle_busy = 0;
 static volatile int      g_kick_wrong_busy = 0;
@@ -176,6 +190,16 @@ static volatile uint32_t g_commit_gen = 0;
 static volatile uint32_t g_rows_version = 1;
 static uint32_t          g_cache_rows_version = 1;
 static int64_t           g_last_flip_ms = 0;
+static int64_t           g_boot_init_ms = 0;
+
+/* Cached saved Android Auto MACs (updated on reload_menu_rows_safe, guarded by g_mu) */
+static char              g_aa_macs[MAX_SAVED_DEVS][16];
+static int               g_aa_mac_count = 0;
+
+/* Initial-boot auto-connect countdown state (guarded by g_mu) */
+static int               g_boot_autoconn_done = 0;
+static int               g_autoconn_armed = 0;
+static int64_t           g_autoconn_start_ms = 0;
 
 /* Input tracking state (guarded by HID thread single-caller) */
 static int      g_prev_knob_select = 0;
@@ -355,6 +379,39 @@ static void request_oem_ui(const char *reason) {
     g_initial_force_done = 1;
     RequestUIFn fn = (RequestUIFn)ADDR_SD_REQUEST_UI;
     fn();
+}
+
+static void load_dongle_config(void) {
+    int mode = MODE_MENU;
+    int delay = 0;
+    FILE *f = fopen(CONFIG_PATH, "r");
+    if (f) {
+        char line[128];
+        while (fgets(line, sizeof(line), f)) {
+            size_t len = strlen(line);
+            while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+            if (strncmp(line, "mode=", 5) == 0) {
+                const char *v = line + 5;
+                if (strcmp(v, "cp_only") == 0) mode = MODE_CP_ONLY;
+                else if (strcmp(v, "aa_only") == 0) mode = MODE_AA_ONLY;
+                else mode = MODE_MENU;
+            } else if (strncmp(line, "autoconn_delay=", 15) == 0) {
+                int d = atoi(line + 15);
+                if (d == 0 || d == 5 || d == 10 || d == 15 || d == 20 || d == 30) {
+                    delay = d;
+                }
+            }
+        }
+        fclose(f);
+    }
+    g_op_mode = mode;
+    g_autoconn_delay_s = delay;
+}
+
+static const char *op_mode_name(int mode) {
+    if (mode == MODE_CP_ONLY) return "cp_only";
+    if (mode == MODE_AA_ONLY) return "aa_only";
+    return "menu";
 }
 
 /* ==================== Saved Device Database ==================== */
@@ -562,6 +619,37 @@ static int delete_saved_device(const char *mac_in) {
     return removed;
 }
 
+static int find_latest_cp_mac(char out_mac[16]) {
+    out_mac[0] = '\0';
+    pthread_mutex_lock(&g_db_mu);
+    SavedDevice devs[MAX_SAVED_DEVS];
+    int count = load_saved_devices_locked(devs);
+    pthread_mutex_unlock(&g_db_mu);
+    if (count <= 0) return 0;
+    qsort(devs, (size_t)count, sizeof(SavedDevice), compare_devices_mru);
+    for (int i = 0; i < count; i++) {
+        if (devs[i].proto == PROTO_CP && devs[i].mac[0]) {
+            snprintf(out_mac, 16, "%s", devs[i].mac);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_saved_aa_mac(const char *mac12) {
+    if (!mac12 || !mac12[0]) return 0;
+    pthread_mutex_lock(&g_mu);
+    int match = 0;
+    for (int i = 0; i < g_aa_mac_count; i++) {
+        if (strcasecmp(g_aa_macs[i], mac12) == 0) {
+            match = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_mu);
+    return match;
+}
+
 static int is_displayed_device_mac(const char *mac12) {
     if (!mac12 || !mac12[0]) return 0;
     pthread_mutex_lock(&g_mu);
@@ -607,6 +695,12 @@ static void reload_menu_rows_safe(void) {
 
     int changed = 0;
     pthread_mutex_lock(&g_mu);
+    g_aa_mac_count = 0;
+    for (int i = 0; i < count && g_aa_mac_count < MAX_SAVED_DEVS; i++) {
+        if (devs[i].proto == PROTO_AA && devs[i].mac[0]) {
+            snprintf(g_aa_macs[g_aa_mac_count++], 16, "%s", devs[i].mac);
+        }
+    }
     if (tmp_count != g_row_count || memcmp(tmp, g_rows, (size_t)tmp_count * sizeof(MenuRow)) != 0) {
         changed = 1;
         memcpy(g_rows, tmp, sizeof(g_rows));
@@ -760,7 +854,7 @@ int switch_board_mode(int board, int mode) {
     if (!g_real_switch_board) {
         g_real_switch_board = (SwitchBoardFn)dlsym(RTLD_NEXT, "switch_board_mode");
     }
-    if (g_aa_mode && board == 1 && mode == 3) {
+    if (g_aa_mode && g_op_mode != MODE_AA_ONLY && board == 1 && mode == 3) {
         uintptr_t ra = (uintptr_t)__builtin_return_address(0);
         if (ra >= ADDR_SD_FAKE_AUTO_EXIT_LO && ra < ADDR_SD_FAKE_AUTO_EXIT_HI) {
             int64_t now = now_mono_ms();
@@ -781,12 +875,12 @@ int switch_board_mode(int board, int mode) {
 static void *kick_wrong_bt_worker(void *arg) {
     uint32_t my_gen = (uint32_t)(uintptr_t)arg;
     usleep(220000);
-    if (g_active && g_screen_running && g_commit_gen == my_gen) {
+    if (MENU_LIVE() && g_screen_running && g_commit_gen == my_gen) {
         mlog("BT filter: disconnecting mismatched phone (AT#CD)");
         send_bt_raw("AT#CD\r\n");
         if (g_state == ST_CONNECTING_DEV && g_target_mac[0]) {
             usleep(450000);
-            if (g_active && g_screen_running && g_commit_gen == my_gen) {
+            if (MENU_LIVE() && g_screen_running && g_commit_gen == my_gen) {
                 mlog("BT filter: retrying targeted AT#CC for %s", g_target_mac);
                 send_bt_raw("AT#CC\r\n");
             }
@@ -831,10 +925,10 @@ static void maybe_save_bt_device(const char *mac, int proto, const char *name) {
 
 static void *kick_idle_bt_worker(void *arg) {
     (void)arg;
-    if (g_active && g_state == ST_IDLE) {
+    if (MENU_LIVE() && g_state == ST_IDLE) {
         send_bt_raw("AT#CD\r\n");
         usleep(120000);
-        if (g_active && g_state == ST_IDLE) {
+        if (MENU_LIVE() && g_state == ST_IDLE) {
             send_bt_raw("AT#P0\r\n");
         }
     }
@@ -853,8 +947,8 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
     if (!g_real_bt_msg_proc) {
         g_real_bt_msg_proc = (BtMsgProcFn)dlsym(RTLD_NEXT, "_ZN16BtServicePrivate7msgProcEPKc");
     }
-    if ((g_active || g_aa_mode) && msg) {
-        if (g_active && (g_state == ST_IDLE || g_state == ST_DELETE_CONFIRM)) {
+    if ((MENU_LIVE() || g_aa_mode) && msg) {
+        if (MENU_LIVE() && (g_state == ST_IDLE || g_state == ST_DELETE_CONFIRM)) {
             if (strncmp(msg, "IA", 2) == 0) {
                 pthread_mutex_lock(&g_mu);
                 g_cur_bt_mac[0] = '\0';
@@ -900,7 +994,16 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
                 snprintf(target_snap, sizeof(target_snap), "%s", g_target_mac);
                 pthread_mutex_unlock(&g_mu);
 
-                if (g_active && cur_state == ST_CONNECTING_DEV && target_snap[0] != '\0') {
+                if (MENU_LIVE() && g_op_mode == MODE_CP_ONLY) {
+                    /* M2/M3 fix: block known Android MACs immediately at JH; allow any iPhone even during Phase 1 */
+                    if (is_saved_aa_mac(mac12)) {
+                        g_block_cur_bt = 1;
+                        mlog("CP_ONLY: blocked known Android MAC %s at JH -> kicking!", mac12);
+                        trigger_kick_wrong(cur_gen);
+                        return;
+                    }
+                    mlog("CP_ONLY: accepting BT device %s (target=%s)", mac12, target_snap[0] ? target_snap : "ANY");
+                } else if (MENU_LIVE() && cur_state == ST_CONNECTING_DEV && target_snap[0] != '\0') {
                     if (strcasecmp(mac12, target_snap) != 0) {
                         g_block_cur_bt = 1;
                         mlog("BT MAC filter: incoming %s != target %s -> blocking & kicking!",
@@ -910,7 +1013,7 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
                     } else {
                         mlog("BT MAC filter: exact target %s connected!", mac12);
                     }
-                } else if (g_active && cur_state == ST_PAIRING && is_displayed_device_mac(mac12)) {
+                } else if (MENU_LIVE() && g_op_mode == MODE_MENU && cur_state == ST_PAIRING && is_displayed_device_mac(mac12)) {
                     g_block_cur_bt = 1;
                     mlog("BT pairing filter: incoming %s already in device list -> blocking & kicking!",
                          mac12);
@@ -945,6 +1048,12 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
             pthread_mutex_unlock(&g_mu);
         } else if (strncmp(msg, "AA", 2) == 0) {
             if (g_block_cur_bt) return;
+            if (MENU_LIVE() && g_op_mode == MODE_CP_ONLY) {
+                g_block_cur_bt = 1;
+                mlog("CP_ONLY: blocked Android Auto BT session -> kicking!");
+                trigger_kick_wrong(g_commit_gen);
+                return;
+            }
             char mac_snap[16] = {0}, name_snap[96] = {0};
             pthread_mutex_lock(&g_mu);
             g_cur_bt_proto = PROTO_AA;
@@ -995,6 +1104,10 @@ int prop_get_string(const char *key, char *val) {
     }
     if (key && val && strcmp(key, "persist.suding.connect.type") == 0) {
         if (g_active && !g_menu_failed) {
+            if (g_op_mode == MODE_CP_ONLY) {
+                strcpy(val, "carplay");
+                return 8;
+            }
             if (g_state == ST_CONNECTING_DEV) {
                 if (g_target_proto == PROTO_CP) {
                     strcpy(val, "carplay");
@@ -1007,6 +1120,10 @@ int prop_get_string(const char *key, char *val) {
             val[0] = '\0';
             return 1;
         } else if (g_aa_mode) {
+            if (g_op_mode == MODE_AA_ONLY) {
+                strcpy(val, "auto");
+                return 5;
+            }
             if (access(AA_WD_EVER_DISC, F_OK) == 0 && access(AA_WD_LIVE, F_OK) != 0) {
                 val[0] = '\0';
                 return 1;
@@ -1021,7 +1138,7 @@ int prop_set_int(const char *key, int val) {
     if (!g_real_prop_set_int) {
         g_real_prop_set_int = (PropSetIntFn)dlsym(RTLD_NEXT, "prop_set_int");
     }
-    if (g_aa_mode && key && strcmp(key, "sys.auto.connect.state") == 0) {
+    if (g_aa_mode && g_op_mode != MODE_AA_ONLY && key && strcmp(key, "sys.auto.connect.state") == 0) {
         int64_t now = now_mono_ms();
         if (val == 2) {
             write_ms_file(AA_WD_LIVE, now);
@@ -1034,7 +1151,7 @@ int prop_set_int(const char *key, int val) {
             }
         }
     }
-    if (g_active && key && strcmp(key, "persist.sys.link.type") == 0) {
+    if (MENU_LIVE() && key && strcmp(key, "persist.sys.link.type") == 0) {
         void *ra = __builtin_return_address(0);
         Dl_info dli;
         memset(&dli, 0, sizeof(dli));
@@ -1044,6 +1161,12 @@ int prop_set_int(const char *key, int val) {
         }
         mlog("prop_set_int(persist.sys.link.type, %d) from %s+0x%x (state=%d proto=%d)",
              val, (dli.dli_fname ? dli.dli_fname : "?"), (unsigned)off, g_state, g_target_proto);
+
+        if (g_op_mode == MODE_CP_ONLY && val == 1) {
+            mlog("CP_ONLY: blocked persist.sys.link.type=1 -> kicking BT");
+            trigger_kick_wrong(g_commit_gen);
+            return 0;
+        }
 
         if (g_state == ST_IDLE || g_state == ST_DELETE_CONFIRM) {
             mlog("BT idle guard: blocked persist.sys.link.type=%d while in state=%d", val, g_state);
@@ -1093,7 +1216,7 @@ static int my_sd_getScreenModeFromInitMode(const int32_t *m) {
     mlog("getScreenModeFromInitMode: type=%d prio=%d take=%d bro=%d state=%d initDone=%d",
          type, prio, take, borrow, g_state, g_initial_force_done);
 
-    if (!g_initial_force_done && g_state == ST_IDLE && type == 1 && prio == 500 && take == 500) {
+    if (!g_menu_failed && !g_initial_force_done && g_state == ST_IDLE && type == 1 && prio == 500 && take == 500) {
         *(volatile uint32_t *)ADDR_SD_BORROW_FLAG = 0;
         *(volatile uint32_t *)ADDR_SD_BORROW_REF = 0;
         mlog("FORCE_DISPLAY (initial boot): Lexus initMode -> returning 1 for showNativeUI()");
@@ -1120,7 +1243,7 @@ int _Z12send_commandPKc(const char *cmd) {
     }
     if (!g_real_send_cmd) return -1;
 
-    if (g_active && g_state == ST_IDLE && cmd) {
+    if (MENU_LIVE() && g_state == ST_IDLE && cmd) {
         if (strncmp(cmd, "AT#CC", 5) == 0 || strncmp(cmd, "AT#P1", 5) == 0) {
             mlog("BT gate: suppressed %.5s while waiting on menu", cmd);
             return 0;
@@ -1145,6 +1268,12 @@ typedef struct {
     uint32_t gen;
 } CommitArgs;
 
+static void worker_leave(void) {
+    pthread_mutex_lock(&g_mu);
+    if (g_commit_worker_count > 0) g_commit_worker_count--;
+    pthread_mutex_unlock(&g_mu);
+}
+
 static void *commit_worker(void *arg) {
     CommitArgs *ca = (CommitArgs *)arg;
     int row_idx = ca->row_idx;
@@ -1160,18 +1289,19 @@ static void *commit_worker(void *arg) {
         pthread_mutex_unlock(&g_mu);
         return NULL;
     }
-    g_commit_worker_active = 1;
+    g_commit_worker_count++;
+    if (!g_bt_opened) {
+        g_bt_opened = 1;
+        need_open_bt = 1;
+    }
+    pthread_mutex_unlock(&g_mu);
+
     set_bt_idle_flag(0);
     if (row_kind == ROW_DEVICE_CP || row_kind == ROW_DEVICE_AA) {
         write_target_mac_file(mac);
     } else {
         unlink(TARGET_MAC_PATH);
     }
-    if (!g_bt_opened) {
-        g_bt_opened = 1;
-        need_open_bt = 1;
-    }
-    pthread_mutex_unlock(&g_mu);
 
     if (need_open_bt) {
         mlog("COMMIT row=%d kind=%d mac=[%s]: opening BT (AT#P1)", row_idx, row_kind, mac);
@@ -1184,13 +1314,13 @@ static void *commit_worker(void *arg) {
     }
 
     if (g_commit_gen != my_gen || g_live_session_started) {
-        g_commit_worker_active = 0;
+        worker_leave();
         return NULL;
     }
 
     if (row_kind == ROW_ADD_NEW) {
         mlog("PAIRING MODE: discoverable as Lexus-wireless, waiting for new phone...");
-        g_commit_worker_active = 0;
+        worker_leave();
         return NULL;
     }
 
@@ -1200,7 +1330,7 @@ static void *commit_worker(void *arg) {
     for (int step = 0; step < 9; step++) {
         usleep(500000);
         if (g_commit_gen != my_gen || g_live_session_started) {
-            g_commit_worker_active = 0;
+            worker_leave();
             return NULL;
         }
         pthread_mutex_lock(&g_mu);
@@ -1218,7 +1348,7 @@ static void *commit_worker(void *arg) {
     for (int step = 0; step < max_steps; step++) {
         usleep(500000);
         if (g_commit_gen != my_gen || g_live_session_started) {
-            g_commit_worker_active = 0;
+            worker_leave();
             return NULL;
         }
         if (!matched_bt && mac[0]) {
@@ -1243,20 +1373,186 @@ static void *commit_worker(void *arg) {
         g_timeout_row = (row_idx >= 0 && row_idx < g_row_count) ? row_idx : -1;
         g_timeout_until_ms = now_mono_ms() + 2600;
         g_dirty = 1;
-        set_bt_idle_flag(1);
         pthread_cond_signal(&g_cv);
     }
-    g_commit_worker_active = 0;
+    if (g_commit_worker_count > 0) g_commit_worker_count--;
     pthread_mutex_unlock(&g_mu);
 
     if (do_timeout) {
         mlog("COMMIT TIMEOUT: [%s] did not enter live session -> returning to idle", mac);
+        set_bt_idle_flag(1);
         unlink(TARGET_MAC_PATH);
         if (g_commit_gen == my_gen) send_bt_raw("AT#CD\r\n");
         usleep(150000);
         if (g_commit_gen == my_gen) send_bt_raw("AT#P0\r\n");
     }
     return NULL;
+}
+
+static void disassoc_wifi_stas(void);
+
+typedef struct {
+    char     mac[16];
+    uint32_t gen;
+    int      open_only;
+} CpOnlyArgs;
+
+static void *cp_only_connect_worker(void *arg) {
+    CpOnlyArgs *ca = (CpOnlyArgs *)arg;
+    char mac[16];
+    strcpy(mac, ca->mac);
+    uint32_t my_gen = ca->gen;
+    int open_only = ca->open_only;
+    free(ca);
+
+    int need_open_bt = 0;
+    pthread_mutex_lock(&g_mu);
+    if (g_commit_gen != my_gen || g_op_mode != MODE_CP_ONLY ||
+        (g_state != ST_CONNECTING_DEV && g_state != ST_PAIRING)) {
+        pthread_mutex_unlock(&g_mu);
+        return NULL;
+    }
+    g_commit_worker_count++;
+    if (!g_bt_opened) {
+        g_bt_opened = 1;
+        need_open_bt = 1;
+    }
+    pthread_mutex_unlock(&g_mu);
+
+    /* L7 fix: perform file I/O outside g_mu */
+    set_bt_idle_flag(0);
+    if (!open_only && mac[0]) {
+        write_target_mac_file(mac);
+    } else {
+        unlink(TARGET_MAC_PATH);
+    }
+
+    if (open_only) {
+        mlog("CP_ONLY: post-session open CarPlay discovery (AT#CD -> AT#P1, gen=%u)", my_gen);
+        disassoc_wifi_stas();
+        if (g_commit_gen == my_gen) send_bt_raw("AT#CD\r\n");
+        usleep(350000);
+        if (g_commit_gen == my_gen) send_bt_raw("AT#P1\r\n");
+        worker_leave();
+        return NULL;
+    }
+
+    if (need_open_bt) {
+        mlog("CP_ONLY: opening BT (AT#P1) for mac=[%s] (gen=%u)", mac[0] ? mac : "ANY", my_gen);
+        if (g_commit_gen == my_gen) send_bt_raw("AT#P1\r\n");
+        usleep(1000000);
+    } else {
+        mlog("CP_ONLY: re-triggering CarPlay connect for mac=[%s] (gen=%u)", mac[0] ? mac : "ANY", my_gen);
+        if (g_commit_gen == my_gen) send_bt_raw("AT#CD\r\n");
+        usleep(400000);
+        if (g_commit_gen == my_gen) send_bt_raw("AT#P1\r\n");
+        usleep(250000);
+    }
+
+    if (g_commit_gen != my_gen || g_live_session_started) {
+        worker_leave();
+        return NULL;
+    }
+
+    /* Phase 1: Actively dial most recently used CarPlay iPhone if known (~6s across 2 attempts) */
+    if (mac[0]) {
+        if (g_commit_gen == my_gen) send_bt_raw("AT#CC\r\n");
+        int matched_bt = 0;
+        for (int step = 0; step < 6; step++) {
+            usleep(500000);
+            if (g_commit_gen != my_gen || g_live_session_started) {
+                worker_leave();
+                return NULL;
+            }
+            pthread_mutex_lock(&g_mu);
+            matched_bt = (g_cur_bt_mac[0] && !g_block_cur_bt);
+            pthread_mutex_unlock(&g_mu);
+            if (matched_bt) break;
+        }
+        if (!matched_bt && g_commit_gen == my_gen && !g_live_session_started) {
+            mlog("CP_ONLY: retry AT#CC for [%s]", mac);
+            send_bt_raw("AT#CC\r\n");
+            for (int step = 0; step < 6; step++) {
+                usleep(500000);
+                if (g_commit_gen != my_gen || g_live_session_started) {
+                    worker_leave();
+                    return NULL;
+                }
+                pthread_mutex_lock(&g_mu);
+                matched_bt = (g_cur_bt_mac[0] && !g_block_cur_bt);
+                pthread_mutex_unlock(&g_mu);
+                if (matched_bt) break;
+            }
+        }
+        if (matched_bt) {
+            for (int step = 0; step < 36; step++) {
+                usleep(500000);
+                if (g_commit_gen != my_gen || g_live_session_started) {
+                    worker_leave();
+                    return NULL;
+                }
+            }
+        }
+    }
+
+    /* Phase 2: Open CarPlay-only discovery so any paired or new iPhone can connect */
+    int entered_open = 0;
+    pthread_mutex_lock(&g_mu);
+    if (g_commit_gen == my_gen && !g_live_session_started && g_op_mode == MODE_CP_ONLY) {
+        g_state = ST_PAIRING;
+        g_target_mac[0] = '\0';
+        g_target_proto = PROTO_CP;
+        g_block_cur_bt = 0;
+        g_dirty = 1;
+        entered_open = 1;
+        pthread_cond_signal(&g_cv);
+    }
+    if (g_commit_worker_count > 0) g_commit_worker_count--;
+    pthread_mutex_unlock(&g_mu);
+
+    if (entered_open) {
+        unlink(TARGET_MAC_PATH);
+        /* M3 fix: explicitly re-open BT visibility/page-scan on entering Phase 2 */
+        if (g_commit_gen == my_gen) send_bt_raw("AT#P1\r\n");
+        mlog("CP_ONLY: Phase 2 open CarPlay discovery (AT#P1, any iPhone welcome, Android blocked)");
+    }
+    return NULL;
+}
+
+static void trigger_cp_only_connect(int open_only, const char *reason) {
+    char cp_mac[16] = {0};
+    if (!open_only) {
+        (void)find_latest_cp_mac(cp_mac);
+    }
+
+    CpOnlyArgs *ca = (CpOnlyArgs *)calloc(1, sizeof(CpOnlyArgs));
+    if (!ca) return;
+
+    pthread_mutex_lock(&g_mu);
+    g_boot_autoconn_done = 1;
+    g_autoconn_armed = 0;
+    g_commit_gen++;
+    g_block_cur_bt = 0;
+    g_target_proto = PROTO_CP;
+    if (!open_only && cp_mac[0]) {
+        g_state = ST_CONNECTING_DEV;
+        snprintf(g_target_mac, sizeof(g_target_mac), "%s", cp_mac);
+    } else {
+        g_state = ST_PAIRING;
+        g_target_mac[0] = '\0';
+    }
+    ca->gen = g_commit_gen;
+    ca->open_only = open_only;
+    snprintf(ca->mac, sizeof(ca->mac), "%s", cp_mac);
+    g_dirty = 1;
+    pthread_cond_signal(&g_cv);
+    pthread_mutex_unlock(&g_mu);
+
+    mlog("CP_ONLY trigger (%s): open_only=%d target=[%s] gen=%u",
+         reason, open_only, cp_mac[0] ? cp_mac : "ANY", ca->gen);
+    if (spawn_detached_small(cp_only_connect_worker, ca) != 0) {
+        free(ca);
+    }
 }
 
 /* ==================== Shared Menu Actions (Touchscreen + Remote Touch) ==================== */
@@ -1278,16 +1574,16 @@ static void *cancel_bt_worker(void *arg) {
     unlink(TARGET_MAC_PATH);
     send_bt_raw("AT#CD\r\n");
     usleep(120000);
-    if (g_active && g_commit_gen == my_gen && g_state == ST_IDLE) {
+    if (MENU_LIVE() && g_commit_gen == my_gen && g_state == ST_IDLE) {
         send_bt_raw("AT#P0\r\n");
         disassoc_wifi_stas();
         usleep(550000);
-        if (g_active && g_commit_gen == my_gen && g_state == ST_IDLE) {
+        if (MENU_LIVE() && g_commit_gen == my_gen && g_state == ST_IDLE) {
             send_bt_raw("AT#CD\r\n");
             send_bt_raw("AT#P0\r\n");
             disassoc_wifi_stas();
             usleep(900000);
-            if (g_active && g_commit_gen == my_gen && g_state == ST_IDLE) {
+            if (MENU_LIVE() && g_commit_gen == my_gen && g_state == ST_IDLE) {
                 unlink(TARGET_MAC_PATH);
                 set_bt_idle_flag(1);
                 disassoc_wifi_stas();
@@ -1299,7 +1595,13 @@ static void *cancel_bt_worker(void *arg) {
 }
 
 static void on_nav_direction(int dir, const char *src) {
+    if (g_op_mode == MODE_CP_ONLY) return;
     pthread_mutex_lock(&g_mu);
+    if (g_autoconn_armed) {
+        g_autoconn_armed = 0;
+        g_boot_autoconn_done = 1;
+        mlog("AUTO_CONNECT: cancelled by %s nav", src);
+    }
     int cancelled_del = 0;
     if (g_state == ST_DELETE_CONFIRM) {
         g_state = ST_IDLE;
@@ -1332,11 +1634,25 @@ static void on_nav_direction(int dir, const char *src) {
 }
 
 static void on_back_button(const char *src) {
+    if (g_op_mode == MODE_CP_ONLY) {
+        pthread_mutex_lock(&g_mu);
+        g_autoconn_armed = 0;
+        g_boot_autoconn_done = 1;
+        pthread_mutex_unlock(&g_mu);
+        request_oem_ui(src);
+        return;
+    }
+
     int do_cancel_bt = 0;
     int do_oem_exit = 0;
     uint32_t cancel_gen = 0;
 
     pthread_mutex_lock(&g_mu);
+    if (g_autoconn_armed) {
+        g_autoconn_armed = 0;
+        g_boot_autoconn_done = 1;
+        mlog("AUTO_CONNECT: cancelled by %s BACK", src);
+    }
     if (g_state == ST_DELETE_CONFIRM) {
         g_state = ST_IDLE;
         g_delete_row = -1;
@@ -1373,12 +1689,39 @@ static void on_back_button(const char *src) {
 }
 
 static void on_select_action(int down, int hold_ms, const char *src) {
+    if (g_op_mode == MODE_CP_ONLY) {
+        int trigger_now = 0;
+        pthread_mutex_lock(&g_mu);
+        if (down) {
+            if (!g_pressed) {
+                g_pressed = 1;
+                g_dirty = 1;
+                pthread_cond_signal(&g_cv);
+            }
+        } else if (g_pressed) {
+            g_pressed = 0;
+            g_dirty = 1;
+            trigger_now = 1;
+            pthread_cond_signal(&g_cv);
+        }
+        pthread_mutex_unlock(&g_mu);
+        if (trigger_now) {
+            trigger_cp_only_connect(0, src);
+        }
+        return;
+    }
+
     CommitArgs *ca = NULL;
     char del_mac[16] = {0};
     int do_cancel_bt = 0;
     uint32_t cancel_gen = 0;
 
     pthread_mutex_lock(&g_mu);
+    if (g_autoconn_armed) {
+        g_autoconn_armed = 0;
+        g_boot_autoconn_done = 1;
+        mlog("AUTO_CONNECT: cancelled by %s select", src);
+    }
 
     if (down) {
         if (!g_pressed) {
@@ -1503,26 +1846,39 @@ static void on_touchscreen_event(int tip_down, int x, int y) {
     snap_cnt = g_row_count;
     pthread_mutex_unlock(&g_mu);
 
-    int hit = rx_hit_test(x, y, snap, snap_cnt);
+    int hit = (g_op_mode == MODE_CP_ONLY)
+                  ? rx_hit_test_cp_only(x, y)
+                  : rx_hit_test(x, y, snap, snap_cnt);
 
     if (tip_down && !g_ts_down) {
         g_ts_down = 1;
         g_ts_target = hit;
         if (hit == RX_HIT_OEM_BACK) {
             pthread_mutex_lock(&g_mu);
+            if (g_autoconn_armed) {
+                g_autoconn_armed = 0;
+                g_boot_autoconn_done = 1;
+            }
             g_oem_pressed = 1;
             g_dirty = 1;
             pthread_cond_signal(&g_cv);
             pthread_mutex_unlock(&g_mu);
             mlog("TOUCH down (%d,%d) -> OEM_BACK", x, y);
         } else if (hit >= 0) {
-            pthread_mutex_lock(&g_mu);
-            g_selected = hit;
-            pthread_mutex_unlock(&g_mu);
+            if (g_op_mode != MODE_CP_ONLY) {
+                pthread_mutex_lock(&g_mu);
+                g_selected = hit;
+                pthread_mutex_unlock(&g_mu);
+            }
             on_select_action(1, 1000, "TOUCH");
         } else {
-            /* Tapping empty background cancels delete confirm if open */
+            /* L1 fix: tapping empty background also cancels pending boot auto-connect and delete confirm */
             pthread_mutex_lock(&g_mu);
+            if (g_autoconn_armed) {
+                g_autoconn_armed = 0;
+                g_boot_autoconn_done = 1;
+                mlog("AUTO_CONNECT: cancelled by TOUCH background");
+            }
             if (g_state == ST_DELETE_CONFIRM) {
                 g_state = ST_IDLE;
                 g_delete_row = -1;
@@ -1607,6 +1963,15 @@ static void on_touchpad_event(const uint8_t *hid, size_t len) {
         g_tp_start_y = y;
         g_tp_swiped = click ? 1 : 0;
         g_tp_down_ms = now;
+        if (g_op_mode == MODE_MENU) {
+            pthread_mutex_lock(&g_mu);
+            if (g_autoconn_armed) {
+                g_autoconn_armed = 0;
+                g_boot_autoconn_done = 1;
+                mlog("AUTO_CONNECT: cancelled by TOUCHPAD touch");
+            }
+            pthread_mutex_unlock(&g_mu);
+        }
     } else if (finger && g_tp_touching && !g_tp_click_down) {
         int dy = y - g_tp_anchor_y;
         int dx = x - g_tp_anchor_x;
@@ -1988,8 +2353,9 @@ static int rx_encoder_init(void) {
     return 0;
 }
 
-static uint32_t make_frame_key(int focus, int pressed, int oem_pressed, int spinner_row,
-                               int spinner_phase, int pairing, int timeout_row, int delete_row) {
+static uint32_t make_frame_key(int cp_only, int focus, int pressed, int oem_pressed,
+                               int spinner_row, int spinner_phase, int pairing,
+                               int timeout_row, int delete_row) {
     return ((uint32_t)(focus & 7) << 0) |
            ((uint32_t)(pressed & 1) << 3) |
            ((uint32_t)((spinner_row + 1) & 7) << 4) |
@@ -1997,7 +2363,8 @@ static uint32_t make_frame_key(int focus, int pressed, int oem_pressed, int spin
            ((uint32_t)(pairing & 1) << 12) |
            ((uint32_t)((timeout_row + 1) & 7) << 13) |
            ((uint32_t)((delete_row + 1) & 7) << 16) |
-           ((uint32_t)(oem_pressed & 1) << 20);
+           ((uint32_t)(oem_pressed & 1) << 20) |
+           ((uint32_t)(cp_only & 1) << 21);
 }
 
 static void clear_frame_cache(void) {
@@ -2011,11 +2378,11 @@ static void clear_frame_cache(void) {
     g_cache_next_evict = 0;
 }
 
-static const CachedFrame *get_or_encode_frame(const MenuRow *rows, int row_count,
+static const CachedFrame *get_or_encode_frame(int cp_only, const MenuRow *rows, int row_count,
                                               int focus, int pressed, int oem_pressed,
                                               int spinner_row, int spinner_phase,
                                               int pairing, int timeout_row, int delete_row) {
-    uint32_t key = make_frame_key(focus, pressed, oem_pressed, spinner_row, spinner_phase,
+    uint32_t key = make_frame_key(cp_only, focus, pressed, oem_pressed, spinner_row, spinner_phase,
                                   pairing, timeout_row, delete_row);
     for (int i = 0; i < g_cache_count; i++) {
         if (g_cache[i].key == key && g_cache[i].data && g_cache[i].len > 0) {
@@ -2027,9 +2394,14 @@ static const CachedFrame *get_or_encode_frame(const MenuRow *rows, int row_count
     if (!g_venc_ctx || !g_canvas) return NULL;
     int64_t t0 = now_mono_ms();
 
-    rx_render_frame(g_canvas, &g_res, rows, row_count,
-                    focus, pressed, oem_pressed, spinner_row, spinner_phase,
-                    pairing, timeout_row, delete_row);
+    if (cp_only) {
+        rx_render_cp_launch(g_canvas, &g_res, pressed, oem_pressed,
+                            spinner_row >= 0 ? 1 : 0, spinner_phase);
+    } else {
+        rx_render_frame(g_canvas, &g_res, rows, row_count,
+                        focus, pressed, oem_pressed, spinner_row, spinner_phase,
+                        pairing, timeout_row, delete_row);
+    }
 
     uint8_t *s0 = (uint8_t *)g_venc_ctx;
     void    *x264_h = *(void **)(s0 + 1260);
@@ -2192,12 +2564,53 @@ static void *menu_render_thread(void *arg) {
     uint32_t local_ver = 0;
     int init_sel = 0;
 
+    int cp_only = (g_op_mode == MODE_CP_ONLY) ? 1 : 0;
+    int trigger_cp_immediate = 0;
+
     pthread_mutex_lock(&g_mu);
     memcpy(local_rows, g_rows, sizeof(local_rows));
     local_row_count = g_row_count;
     local_ver = g_rows_version;
     init_sel = g_selected;
+    if (!g_boot_autoconn_done) {
+        int64_t now_boot = now_mono_ms();
+        /* M4 fix: boot auto-connect only applies within 90s of cold boot */
+        if (g_boot_init_ms > 0 && (now_boot - g_boot_init_ms) > 90000) {
+            g_boot_autoconn_done = 1;
+        } else if (cp_only) {
+            if (g_autoconn_delay_s > 0) {
+                if (!g_autoconn_armed) {
+                    g_autoconn_armed = 1;
+                    g_autoconn_start_ms = now_boot;
+                    mlog("CP_ONLY: boot delay armed (%ds)", g_autoconn_delay_s);
+                }
+            } else {
+                g_boot_autoconn_done = 1;
+                trigger_cp_immediate = 1;
+            }
+        } else if (g_autoconn_delay_s > 0) {
+            if (g_row_count > 0 &&
+                (g_rows[0].kind == ROW_DEVICE_CP || g_rows[0].kind == ROW_DEVICE_AA)) {
+                if (!g_autoconn_armed) {
+                    g_autoconn_armed = 1;
+                    g_autoconn_start_ms = now_boot;
+                    mlog("AUTO_CONNECT: armed for Row 0 [%s] (%s) in %ds",
+                         g_rows[0].name, g_rows[0].mac, g_autoconn_delay_s);
+                }
+            } else {
+                /* M4 fix: empty DB at boot -> do not arm later mid-drive */
+                g_boot_autoconn_done = 1;
+            }
+        } else {
+            g_boot_autoconn_done = 1;
+        }
+    }
     pthread_mutex_unlock(&g_mu);
+
+    if (trigger_cp_immediate) {
+        trigger_cp_only_connect(0, "BOOT");
+    }
+
     if (local_ver != g_cache_rows_version) {
         clear_frame_cache();
         g_cache_rows_version = local_ver;
@@ -2205,16 +2618,20 @@ static void *menu_render_thread(void *arg) {
 
     /* Toyota/Lexus special_count=1: send AVCC SPS+PPS ONCE at stream start, then IDR slices only! */
     send_h264_buf(p->cb, g_sps_pps, g_sps_pps_len, 1);
-    const CachedFrame *f0 = get_or_encode_frame(local_rows, local_row_count, init_sel, 0, 0, -1, 0, 0, -1, -1);
+    int init_spin = (cp_only && (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING)) ? 0 : -1;
+    const CachedFrame *f0 = get_or_encode_frame(cp_only, local_rows, local_row_count,
+                                                init_sel, 0, 0, init_spin, 0, 0, -1, -1);
     if (f0) send_h264_buf(p->cb, f0->data, f0->len, 0);
     int64_t last_send_ms = now_mono_ms();
 
-    /* Gently pre-warm idle focus frames */
-    for (int i = 0; i < local_row_count && !p->stop; i++) {
-        if (i != init_sel) {
-            usleep(60000);
-            if (!p->stop && g_rows_version == local_ver) {
-                (void)get_or_encode_frame(local_rows, local_row_count, i, 0, 0, -1, 0, 0, -1, -1);
+    /* Gently pre-warm idle focus frames (menu mode only) */
+    if (!cp_only) {
+        for (int i = 0; i < local_row_count && !p->stop; i++) {
+            if (i != init_sel) {
+                usleep(60000);
+                if (!p->stop && g_rows_version == local_ver) {
+                    (void)get_or_encode_frame(0, local_rows, local_row_count, i, 0, 0, -1, 0, 0, -1, -1);
+                }
             }
         }
     }
@@ -2224,12 +2641,51 @@ static void *menu_render_thread(void *arg) {
     while (!p->stop) {
         int focus, pressed, oem_pressed, active_row, pairing, timeout_row, delete_row, holding_del_cand, wait_ms;
         int stop_bt_for_del = 0;
+        int autoconn_active = 0;
+        int fire_cp_autoconn = 0;
+        CommitArgs *auto_ca = NULL;
 
         pthread_mutex_lock(&g_mu);
         int64_t now = now_mono_ms();
 
-        /* Long-press detection (1.0s touch / 1.2s touchpad) for inline delete confirmation */
-        if (g_pressed && !g_long_press_fired && g_state != ST_DELETE_CONFIRM) {
+        /* Initial-boot delayed auto-connect check */
+        if (g_autoconn_armed && g_state == ST_IDLE) {
+            if (now - g_autoconn_start_ms >= (int64_t)g_autoconn_delay_s * 1000LL) {
+                g_autoconn_armed = 0;
+                g_boot_autoconn_done = 1;
+                if (cp_only) {
+                    fire_cp_autoconn = 1;
+                } else if (g_row_count > 0 &&
+                           (g_rows[0].kind == ROW_DEVICE_CP || g_rows[0].kind == ROW_DEVICE_AA)) {
+                    const MenuRow *row = &g_rows[0];
+                    g_selected = 0;
+                    g_pressed = 0;
+                    g_timeout_row = -1;
+                    g_delete_row = -1;
+                    g_active_row = 0;
+                    g_commit_gen++;
+                    g_block_cur_bt = 0;
+                    g_state = ST_CONNECTING_DEV;
+                    snprintf(g_target_mac, sizeof(g_target_mac), "%s", row->mac);
+                    g_target_proto = (row->kind == ROW_DEVICE_CP) ? PROTO_CP : PROTO_AA;
+                    auto_ca = (CommitArgs *)calloc(1, sizeof(CommitArgs));
+                    if (auto_ca) {
+                        auto_ca->row_idx = 0;
+                        auto_ca->row_kind = row->kind;
+                        snprintf(auto_ca->mac, sizeof(auto_ca->mac), "%s", row->mac);
+                        auto_ca->gen = g_commit_gen;
+                    }
+                    g_dirty = 1;
+                    mlog("AUTO_CONNECT: firing Row 0 [%s] (%s) after %ds (gen=%u)",
+                         row->name, row->mac, g_autoconn_delay_s, g_commit_gen);
+                }
+            } else {
+                autoconn_active = 1;
+            }
+        }
+
+        /* Long-press detection (1.0s touch / 1.2s touchpad) for inline delete confirmation (menu mode only) */
+        if (!cp_only && g_pressed && !g_long_press_fired && g_state != ST_DELETE_CONFIRM) {
             int sel = g_selected;
             if (sel >= 0 && sel < g_row_count &&
                 (g_rows[sel].kind == ROW_DEVICE_CP || g_rows[sel].kind == ROW_DEVICE_AA)) {
@@ -2267,18 +2723,30 @@ static void *menu_render_thread(void *arg) {
         local_row_count = g_row_count;
         local_ver = g_rows_version;
 
-        focus       = g_selected;
+        focus       = cp_only ? 0 : g_selected;
         pressed     = g_pressed;
         oem_pressed = g_oem_pressed;
-        active_row  = (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) ? g_active_row : -1;
+        active_row  = cp_only
+                          ? ((g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) ? 0 : -1)
+                          : ((g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) ? g_active_row : -1);
         pairing     = (g_state == ST_PAIRING) ? 1 : 0;
-        timeout_row = g_timeout_row;
-        delete_row  = (g_state == ST_DELETE_CONFIRM) ? g_delete_row : -1;
-        holding_del_cand = (g_pressed && !g_long_press_fired && g_state != ST_DELETE_CONFIRM &&
+        timeout_row = cp_only ? -1 : g_timeout_row;
+        delete_row  = (!cp_only && g_state == ST_DELETE_CONFIRM) ? g_delete_row : -1;
+        holding_del_cand = (!cp_only && g_pressed && !g_long_press_fired && g_state != ST_DELETE_CONFIRM &&
                             focus >= 0 && focus < local_row_count &&
                             (local_rows[focus].kind == ROW_DEVICE_CP || local_rows[focus].kind == ROW_DEVICE_AA));
         g_dirty     = 0;
         pthread_mutex_unlock(&g_mu);
+
+        if (fire_cp_autoconn) {
+            trigger_cp_only_connect(0, "BOOT_DELAY");
+            active_row = 0;
+        }
+        if (auto_ca) {
+            if (spawn_detached_small(commit_worker, auto_ca) != 0) {
+                free(auto_ca);
+            }
+        }
 
         if (stop_bt_for_del) {
             set_bt_idle_flag(1);
@@ -2303,10 +2771,10 @@ static void *menu_render_thread(void *arg) {
         } else if (delete_row >= 0) {
             wait_ms = 250;
         } else {
-            wait_ms = (timeout_row >= 0) ? 350 : 1000;
+            wait_ms = (timeout_row >= 0) ? 350 : (autoconn_active ? 250 : 1000);
         }
 
-        const CachedFrame *fr = get_or_encode_frame(local_rows, local_row_count,
+        const CachedFrame *fr = get_or_encode_frame(cp_only, local_rows, local_row_count,
                                                     focus, pressed, oem_pressed, active_row, phase,
                                                     pairing, timeout_row, delete_row);
 
@@ -2340,11 +2808,38 @@ typedef void (*RealSRInitFn)(void *self, void *cb, int w, int h, int fps);
 typedef void (*RealSRDtorFn)(void *self);
 typedef void (*RealSRResetFpsFn)(void *self, int fps);
 
+#define MAX_CUSTOM_SRS 8
 static CustomScreenPriv *g_active_sr = NULL;
+static CustomScreenPriv *g_custom_srs[MAX_CUSTOM_SRS];
+
+static void register_custom_sr_locked(CustomScreenPriv *p) {
+    for (int i = 0; i < MAX_CUSTOM_SRS; i++) {
+        if (g_custom_srs[i] == NULL) {
+            g_custom_srs[i] = p;
+            return;
+        }
+    }
+}
+
+static int unregister_custom_sr_locked(CustomScreenPriv *p) {
+    for (int i = 0; i < MAX_CUSTOM_SRS; i++) {
+        if (g_custom_srs[i] == p) {
+            g_custom_srs[i] = NULL;
+            return 1;
+        }
+    }
+    return 0;
+}
 
 static void stop_custom_sr_locked(CustomScreenPriv *p) {
     if (!p || !p->is_custom) return;
     pthread_mutex_lock(&g_mu);
+    /* M4 fix: leaving menu screen (OEM MENU/MAP/reverse cam) cancels pending boot auto-connect */
+    if (g_autoconn_armed) {
+        g_autoconn_armed = 0;
+        g_boot_autoconn_done = 1;
+        mlog("AUTO_CONNECT: cancelled on screen exit");
+    }
     p->stop = 1;
     pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_mu);
@@ -2386,12 +2881,13 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
     g_tp_click_down = 0;
     g_oem_pressed = 0;
 
-    if (g_live_session_started || (g_state == ST_CONNECTING_DEV && !g_commit_worker_active)) {
+    if (g_live_session_started || (g_state == ST_CONNECTING_DEV && g_commit_worker_count == 0)) {
         was_live = 1;
         g_live_session_started = 0;
+        g_boot_autoconn_done = 1;
+        g_autoconn_armed = 0;
         g_commit_gen++;
         ret_gen = g_commit_gen;
-        g_state = ST_IDLE;
         g_selected = 0;
         g_pressed = 0;
         g_long_press_fired = 0;
@@ -2400,17 +2896,30 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
         g_delete_mac[0] = '\0';
         g_timeout_row = -1;
         g_target_mac[0] = '\0';
-        g_target_proto = PROTO_ANY;
         g_block_cur_bt = 0;
-        g_bt_opened = 0;
-        set_bt_idle_flag(1);
+        if (g_op_mode == MODE_CP_ONLY) {
+            g_state = ST_PAIRING;
+            g_target_proto = PROTO_CP;
+            g_bt_opened = 1;
+            set_bt_idle_flag(0);
+        } else {
+            g_state = ST_IDLE;
+            g_target_proto = PROTO_ANY;
+            g_bt_opened = 0;
+            set_bt_idle_flag(1);
+        }
     }
     g_dirty = 1;
     pthread_mutex_unlock(&g_mu);
 
     if (was_live) {
-        mlog("ScreenRecord RX350: reset to quiet idle on session start (gen=%u)", ret_gen);
-        (void)spawn_detached_small(cancel_bt_worker, (void *)(uintptr_t)ret_gen);
+        if (g_op_mode == MODE_CP_ONLY) {
+            mlog("ScreenRecord RX350: CP_ONLY post-session -> open CarPlay discovery (gen=%u)", ret_gen);
+            trigger_cp_only_connect(1, "POST_LIVE");
+        } else {
+            mlog("ScreenRecord RX350: reset to quiet idle on session start (gen=%u)", ret_gen);
+            (void)spawn_detached_small(cancel_bt_worker, (void *)(uintptr_t)ret_gen);
+        }
     }
 
     pthread_mutex_lock(&g_sr_mu);
@@ -2439,15 +2948,19 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
         return;
     }
     g_active_sr = p;
+    register_custom_sr_locked(p);
     *(void **)self = p;
     pthread_mutex_unlock(&g_sr_mu);
 }
 
 static void custom_sr_dtor(void *self) {
+    /* H3 fix: check explicit registry so stopped-but-unfreed CustomScreenPriv NEVER falls into stock dtor */
     pthread_mutex_lock(&g_sr_mu);
     CustomScreenPriv *p = self ? *(CustomScreenPriv **)self : NULL;
-    if (p && p == g_active_sr && p->magic == CUSTOM_SR_MAGIC && p->is_custom) {
-        stop_custom_sr_locked(p);
+    if (p && unregister_custom_sr_locked(p)) {
+        if (p->is_custom) {
+            stop_custom_sr_locked(p);
+        }
         p->magic = 0;
         free(p);
         *(void **)self = NULL;
@@ -2492,9 +3005,10 @@ static void rx350_menu_init(void) {
     }
 
     ensure_cond_monotonic();
+    load_dongle_config();
 
     int lt = read_link_type_file();
-    if (lt != 0) {
+    if (lt != 0 || g_op_mode == MODE_AA_ONLY) {
         g_active = 0;
         g_aa_mode = 1;
         set_bt_idle_flag(0);
@@ -2502,7 +3016,11 @@ static void rx350_menu_init(void) {
         unlink(AA_WD_DISC);
         unlink(AA_WD_EVER_DISC);
         unlink(AA_WD_BT_RECONN);
-        mlog("librx350_menu V1.1: sdDongle link_type=%d (live AA mode) -> AA Watchdog ACTIVE", lt);
+        if (g_op_mode == MODE_AA_ONLY) {
+            mlog("librx350_menu V1.2: mode=aa_only (link_type=%d) -> AA Watchdog DISABLED", lt);
+            return;
+        }
+        mlog("librx350_menu V1.2: sdDongle link_type=%d (live AA mode) -> AA Watchdog ACTIVE", lt);
         pthread_t th;
         if (pthread_create(&th, NULL, aa_watchdog_thread, NULL) == 0) {
             pthread_detach(th);
@@ -2571,7 +3089,8 @@ static void rx350_menu_init(void) {
         verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") != 0 ||
         install_trampoline(ADDR_SD_CMD_HID_PROC_EXT, (void *)my_sd_cmdHidMsgProcExt, "sdDongle HID") != 0 ||
         install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0) {
-        mlog("librx350_menu V1.1: trampoline install failed -> FAIL-OPEN to factory UI");
+        mlog("librx350_menu V1.2: trampoline install failed -> FAIL-OPEN to factory UI");
+        if (stubs != MAP_FAILED) munmap(stubs, 4096);
         rx_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
@@ -2584,6 +3103,7 @@ static void rx350_menu_init(void) {
         (void)install_trampoline(ADDR_SD_AP_SESSION_START, (void *)my_sd_AirPlayReceiverSessionStart, "sdDongle AirPlayStart");
     }
 
+    g_boot_init_ms = now_mono_ms();
     g_active = 1;
     g_aa_mode = 0;
     g_state = ST_IDLE;
@@ -2595,5 +3115,6 @@ static void rx350_menu_init(void) {
     set_bt_idle_flag(1);
 
     reload_menu_rows_safe();
-    mlog("librx350_menu V1.1: ACTIVE in %s (RX350 800x480 RX2 Dual-Input Menu, rows=%d)", exe, g_row_count);
+    mlog("librx350_menu V1.2: ACTIVE in %s (RX350 800x480 RX3 mode=%s autoconn=%ds rows=%d)",
+         exe, op_mode_name(g_op_mode), g_autoconn_delay_s, g_row_count);
 }

@@ -2,7 +2,7 @@
 """
 Reproducible Boyi AX1800 / Ingenic X1600 OTA Firmware Packer.
 Unpacks or reads your local stock factory firmware (never distributed in this repo),
-injects libmazda_menu.so, libmazda_name.so, on-device assets, and the Apple Dark Mode
+injects libmazda_menu.so, libmazda_name.so, on-device assets, and the modern dark-mode
 Web Admin, then produces a CRC-verified A/B OTA image.
 
 Usage:
@@ -138,10 +138,10 @@ def main():
         shutil.copy2(src, dst)
         os.chmod(dst, 0o644)
 
-    # 6. Install redesigned Apple Dark Mode Web Admin & POST-guarded CGIs
+    # 6. Install redesigned Dark Mode Web Admin & POST-guarded CGIs
     shutil.copy2(os.path.join(args.web_dir, "index.html"), os.path.join(stage_root, "etc/shttpd/index.html"))
     os.chmod(os.path.join(stage_root, "etc/shttpd/index.html"), 0o644)
-    for cgi in ("return_menu.cgi", "devices.cgi"):
+    for cgi in ("return_menu.cgi", "devices.cgi", "config.cgi"):
         src = os.path.join(args.web_dir, cgi)
         dst = os.path.join(stage_root, "etc/shttpd/cgi-bin", cgi)
         shutil.copy2(src, dst)
@@ -183,7 +183,15 @@ def main():
     new_cpaa = (
         'if [ $box_type == "cp_aa" ];then\n'
         '\t\t\techo "cp_aa"\n'
-        '\t\t\tif [ -f /usr/data/.next_boot_aa ];then\n'
+        '\t\t\tOP_MODE="menu"\n'
+        '\t\t\tif [ -f /usr/data/dongle_config.txt ];then\n'
+        '\t\t\t\tOP_MODE=`sed -n "s/^mode=\\([a-z_]*\\)$/\\1/p" /usr/data/dongle_config.txt | head -n 1`\n'
+        '\t\t\tfi\n'
+        '\t\t\tif [ "$OP_MODE" = "aa_only" ];then\n'
+        '\t\t\t\trm -f /usr/data/.next_boot_aa /tmp/.mazda_target_mac /tmp/.mazda_bt_idle\n'
+        '\t\t\t\tsetprop persist.sys.link.type 1\n'
+        '\t\t\t\tsetprop persist.suding.connect.type auto\n'
+        '\t\t\telif [ -f /usr/data/.next_boot_aa ];then\n'
         '\t\t\t\tTARGET_MAC=`cat /usr/data/.next_boot_aa | tr -cd "0-9A-Fa-f"`\n'
         '\t\t\t\trm -f /usr/data/.next_boot_aa\n'
         '\t\t\t\tif [ "${#TARGET_MAC}" = "12" ];then\n'

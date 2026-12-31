@@ -3,8 +3,8 @@
 Reproducible AX1800M / 2021 US Lexus RX350 Base Protocol OTA Packer (.tar).
 Reads your local stock AX1800M protocol update tar (e.g. ax_202610081657.bin,
 never redistributed in this repository), verifies factory binary MD5s, bundles
-librx350_name.so, librx350_menu.so, launchers, 800x480 assets, and the Apple
-Dark Mode Web Admin into a reproducible USTAR tar that extracts cleanly into
+librx350_name.so, librx350_menu.so, launchers, 800x480 assets, and the modern dark-mode
+Web Admin into a reproducible USTAR tar that extracts cleanly into
 /usr/data/lib/ via stock submition.cgi (zero kernel/rootfs flash modification).
 
 Usage:
@@ -136,8 +136,8 @@ def main():
             shutil.copy2(src, dst)
             os.chmod(dst, 0o644)
 
-        # 4. Apple Dark Mode Web Admin
-        for web_file, mode in (("index.html", 0o644), ("devices.cgi", 0o755), ("return_menu.cgi", 0o755)):
+        # 4. Minimalist Dark Mode Web Admin
+        for web_file, mode in (("index.html", 0o644), ("devices.cgi", 0o755), ("return_menu.cgi", 0o755), ("config.cgi", 0o755)):
             src = os.path.join(args.web_dir, web_file)
             assert os.path.exists(src), f"Missing web file: {src}"
             dst = os.path.join(stage_dir, "web", web_file)
@@ -161,6 +161,7 @@ def main():
             "web/index.html",
             "web/devices.cgi",
             "web/return_menu.cgi",
+            "web/config.cgi",
         ]
 
         staged_files = [os.path.join(stage_dir, rel) for rel in order if os.path.isfile(os.path.join(stage_dir, rel))]

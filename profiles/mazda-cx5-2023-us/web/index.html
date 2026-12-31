@@ -672,6 +672,44 @@ dialog::backdrop {
     <p class="card-foot">在车机主菜单中，也可长按中控旋钮 1.2 秒原地移除任意设备。</p>
   </section>
 
+  <section class="section" aria-label="运行模式与自动连接">
+    <h2 class="section-label">运行模式与自动连接</h2>
+    <div class="card">
+      <div class="row">
+        <div>
+          <label class="row-title" for="opMode">运行模式</label>
+          <div class="row-sub">双协议选单或单协议专用模式</div>
+        </div>
+        <span class="select-wrap">
+          <select id="opMode">
+            <option value="menu">双协议选单（默认）</option>
+            <option value="cp_only">单模式 CarPlay</option>
+            <option value="aa_only">单模式 Android Auto</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div class="row">
+        <div>
+          <label class="row-title" for="autoConnDelay">自动连接上次设备</label>
+          <div class="row-sub">开机等待指定秒数后自动连接最近设备</div>
+        </div>
+        <span class="select-wrap">
+          <select id="autoConnDelay">
+            <option value="0">关闭（手动选择）</option>
+            <option value="5">启动后 5 秒</option>
+            <option value="10">启动后 10 秒</option>
+            <option value="15">启动后 15 秒</option>
+            <option value="20">启动后 20 秒</option>
+            <option value="30">启动后 30 秒</option>
+          </select>
+          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+    </div>
+    <p class="card-foot" id="modeHint">双协议选单模式下，延时期间任意旋转或按下旋钮都会取消本次自动连接。</p>
+  </section>
+
   <section class="section" aria-label="连接与音频设置">
     <h2 class="section-label">连接与音频设置</h2>
     <div class="card">
@@ -849,6 +887,9 @@ dialog::backdrop {
   const $ = (id) => document.getElementById(id);
   let toastTimer = null;
   let pendingConfirmAction = null;
+  let pendingCancelAction = null;
+  let curOpMode = 'menu';
+  let curAutoConnDelay = '0';
 
   function showToast(msg, duration = 2200) {
     const el = $('toast');
@@ -876,17 +917,21 @@ dialog::backdrop {
     const val = dlg.returnValue;
     dlg.returnValue = '';
     const fn = pendingConfirmAction;
+    const cancelFn = pendingCancelAction;
     pendingConfirmAction = null;
+    pendingCancelAction = null;
     if (val === 'confirm' && typeof fn === 'function') fn();
+    else if (typeof cancelFn === 'function') cancelFn();
   });
 
-  function openConfirm({ title, desc, okText = '确认', danger = true, onConfirm }) {
+  function openConfirm({ title, desc, okText = '确认', danger = true, onConfirm, onCancel }) {
     $('confirmTitle').textContent = title;
     $('confirmDesc').textContent = desc;
     const okBtn = $('confirmOkBtn');
     okBtn.textContent = okText;
     okBtn.className = danger ? 'confirm-danger' : '';
     pendingConfirmAction = onConfirm;
+    pendingCancelAction = onCancel || null;
     dlg.showModal();
   }
 
@@ -1033,8 +1078,113 @@ dialog::backdrop {
     }
   }
 
+  let modeConfigLoaded = false;
+
+  function updateModeHint(mode) {
+    const el = $('modeHint');
+    if (!modeConfigLoaded) {
+      el.textContent = '模式配置读取失败，请确认已连接 Mazda-wireless 热点后刷新页面重试。';
+      return;
+    }
+    if (mode === 'aa_only') {
+      el.textContent = '当前为单模式 Android Auto：车机不再显示设备选单界面；如需切回，请连接热点 Mazda-wireless（默认密码 88888888）访问 http://192.168.18.9/。';
+    } else if (mode === 'cp_only') {
+      el.textContent = '当前为单模式 CarPlay：车机直接显示专属 CarPlay 启动屏并自动连接 iPhone。';
+    } else {
+      el.textContent = '双协议选单模式下，延时期间任意旋转或按下旋钮都会取消本次自动连接。';
+    }
+  }
+
+  async function loadModeConfig() {
+    try {
+      const res = await fetch('/cgi-bin/config.cgi', { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (data && typeof data.mode === 'string') {
+        curOpMode = data.mode;
+        setSelectIfValid('opMode', curOpMode);
+      }
+      if (data && data.autoconn_delay !== undefined) {
+        curAutoConnDelay = String(data.autoconn_delay);
+        setSelectIfValid('autoConnDelay', curAutoConnDelay);
+      }
+      modeConfigLoaded = true;
+      $('opMode').disabled = false;
+      $('autoConnDelay').disabled = false;
+      updateModeHint(curOpMode);
+    } catch {
+      modeConfigLoaded = false;
+      $('opMode').disabled = true;
+      $('autoConnDelay').disabled = true;
+      updateModeHint(curOpMode);
+    }
+  }
+
+  $('opMode').addEventListener('change', () => {
+    if (!modeConfigLoaded) return;
+    const nextMode = $('opMode').value;
+    if (nextMode === curOpMode) return;
+    const prevMode = curOpMode;
+    let title = '切换运行模式并重启？';
+    let desc = '保存后盒子将自动重启生效（约 15 秒）。';
+    let okText = '切换并重启';
+    let danger = false;
+    if (nextMode === 'aa_only') {
+      title = '切换为单模式 Android Auto？';
+      desc = '切换并重启后，车机将直接进入原生 Android Auto 模式，不再显示设备选单界面。如需切回双协议选单或 CarPlay，请连接盒子热点 Mazda-wireless（默认密码 88888888）打开 http://192.168.18.9/ 切回（若无线 AA 运行中手机无法访问后台，可先断开 AA 或用另一台设备/充电口供电后连热点访问）。';
+      okText = '确认切换并重启';
+      danger = true;
+    } else if (nextMode === 'cp_only') {
+      title = '切换为单模式 CarPlay？';
+      desc = '切换并重启后，车机将直接进入专属 CarPlay 启动屏并自动连接 iPhone，不再显示多设备选单；可随时在本网页后台切回双协议模式。';
+    }
+    openConfirm({
+      title,
+      desc,
+      okText,
+      danger,
+      onCancel: () => {
+        $('opMode').value = prevMode;
+      },
+      onConfirm: async () => {
+        try {
+          /* M1 fix: send ONLY mode so autoconn_delay is preserved server-side */
+          const url = `/cgi-bin/config.cgi?mode=${encodeURIComponent(nextMode)}&reboot=1`;
+          const r = await fetch(url, { method: 'POST', cache: 'no-store' });
+          if (!r.ok) throw new Error();
+          curOpMode = nextMode;
+          updateModeHint(curOpMode);
+          $('btnReturnMenu').disabled = true;
+          $('btnReboot').disabled = true;
+          showToast('模式已保存，正在重启生效…', 3500);
+          waitReconnect('正在切换模式', '盒子已重启，新模式已生效');
+        } catch {
+          $('opMode').value = prevMode;
+          showToast('切换失败，请检查热点连接');
+        }
+      }
+    });
+  });
+
+  $('autoConnDelay').addEventListener('change', async () => {
+    if (!modeConfigLoaded) return;
+    const nextDelay = $('autoConnDelay').value;
+    const prevDelay = curAutoConnDelay;
+    try {
+      /* M1 fix: send ONLY autoconn_delay so active opMode is never silently overwritten */
+      const url = `/cgi-bin/config.cgi?autoconn_delay=${encodeURIComponent(nextDelay)}&reboot=0`;
+      const r = await fetch(url, { method: 'POST', cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      curAutoConnDelay = nextDelay;
+      showToast(nextDelay === '0' ? '已关闭自动连接（下次启动生效）' : `已设为启动后 ${nextDelay} 秒自动连接（下次启动生效）`);
+    } catch {
+      $('autoConnDelay').value = prevDelay;
+      showToast('保存失败，请检查热点连接');
+    }
+  });
+
   // Quick control: Return to main menu & Reboot
-  function waitReconnect(label) {
+  function waitReconnect(label, doneToast) {
     let sec = 18;
     $('statusDot').classList.add('offline');
     $('versionLabel').textContent = `${label}（约 ${sec}s）`;
@@ -1052,9 +1202,10 @@ dialog::backdrop {
             clearInterval(timer);
             await loadSystemInfo();
             await loadDevices();
+            await loadModeConfig();
             $('btnReturnMenu').disabled = false;
             $('btnReboot').disabled = false;
-            showToast('盒子已重启并进入主菜单');
+            showToast(doneToast || '盒子已重启并重新连接');
           }
         } catch {}
       }
@@ -1067,14 +1218,26 @@ dialog::backdrop {
     }, 1000);
   }
 
-  $('btnReturnMenu').addEventListener('click', async () => {
-    $('btnReturnMenu').disabled = true;
-    $('btnReboot').disabled = true;
-    showToast('正在重置并切回主菜单…', 3500);
-    try {
-      await fetch('/cgi-bin/return_menu.cgi', { method: 'POST', cache: 'no-store' });
-    } catch {}
-    waitReconnect('正在返回主菜单');
+  $('btnReturnMenu').addEventListener('click', () => {
+    const doReturn = async () => {
+      $('btnReturnMenu').disabled = true;
+      $('btnReboot').disabled = true;
+      showToast('正在重置并切回双协议主菜单…', 3500);
+      try {
+        await fetch('/cgi-bin/return_menu.cgi', { method: 'POST', cache: 'no-store' });
+      } catch {}
+      waitReconnect('正在返回主菜单', '盒子已重启并进入双协议主菜单');
+    };
+    if (modeConfigLoaded && curOpMode !== 'menu') {
+      openConfirm({
+        title: '切回双协议主菜单？',
+        desc: '当前处于单模式，此操作会将运行模式恢复为「双模式选单」并重启盒子（约 15 秒）。',
+        okText: '确认切回并重启',
+        onConfirm: doReturn
+      });
+    } else {
+      doReturn();
+    }
   });
 
   $('btnReboot').addEventListener('click', async () => {
@@ -1084,7 +1247,7 @@ dialog::backdrop {
     try {
       await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' });
     } catch {}
-    waitReconnect('正在重启');
+    waitReconnect('正在重启', '盒子已完成重启');
   });
 
   // Settings handlers (exact factory CGI contract)
@@ -1390,6 +1553,7 @@ dialog::backdrop {
 
   loadSystemInfo();
   loadDevices();
+  loadModeConfig();
 })();
 </script>
 </body>

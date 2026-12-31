@@ -582,4 +582,44 @@ static void v4_render_frame(uint8_t *canvas, const V4Resources *res,
     }
 }
 
+/*
+ * Dedicated Single-Mode CarPlay Launch Screen (1280x480 minimalist OLED):
+ * Centered Mazda emblem + Bluetooth ID | hairline divider | CarPlay launch capsule + spinner.
+ */
+static void v4_render_cp_launch(uint8_t *canvas, const V4Resources *res,
+                                int pressed, int connecting, int spinner_phase) {
+    memset(canvas, 0, (size_t)V4_W * V4_H * 4);
+
+    /* Left brand emblem + BT identifier */
+    v4_blit_sprite(canvas, res, AS_MAZDA_EMBLEM, 438 - 92, 126, 255);
+    v4_blit_sprite(canvas, res, connecting ? AS_BT_PAIRING : AS_BT_IDLE, 438 - 100, 324, 255);
+
+    /* Center subtle divider */
+    v4_draw_divider(canvas, 590, 134, 346, 0.14f);
+
+    /* Right CarPlay launch capsule */
+    const float card_x = 642.0f;
+    const float card_y = 176.0f;
+    const float card_w = 364.0f;
+    const float card_h = 128.0f;
+    const float card_r = 28.0f;
+    float ix = pressed ? 5.0f : 0.0f;
+    float iy = pressed ? 2.0f : 0.0f;
+    v4_draw_pill(canvas,
+                 card_x + ix, card_y + iy,
+                 card_w - ix * 2.0f, card_h - iy * 2.0f,
+                 card_r - (pressed ? 1.5f : 0.0f),
+                 pressed ? 0.095f : 0.055f,
+                 pressed ? 0.38f  : 0.22f,
+                 1.25f);
+
+    const int cy = 240;
+    v4_blit_sprite(canvas, res, AS_CP_60, 676, cy - 30, 255);
+    AssetEntry le = res->assets[AS_LBL_CP];
+    v4_blit_sprite(canvas, res, AS_LBL_CP, 754, cy - le.h / 2, 255);
+    if (connecting) {
+        v4_draw_spinner(canvas, 962.0f, (float)cy, spinner_phase, 0.90f);
+    }
+}
+
 #endif /* MAZDA_RENDER_V4_H */

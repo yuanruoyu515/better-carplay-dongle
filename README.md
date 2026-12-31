@@ -80,6 +80,8 @@
 <img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle 现代简约暗黑网页控制台" width="100%" />
 
 - **支持一键强制回到主菜单**（`POST /cgi-bin/return_menu.cgi`，内置 `Host` 与同源校验）
+- **支持运行模式切换**（`GET/POST /cgi-bin/config.cgi`）：可在 **双协议选单（默认）**、**单模式 CarPlay**（专属极简 CarPlay 启动屏，严格隔离 Android Auto；雷克萨斯方案点击车标仍可返回原车）与 **单模式 Android Auto**（直接进入原生 Android Auto，切换前弹出确认提醒，随时可连热点在后台切回）间自由切换
+- **支持开机延时自动连接上次设备**：提供 `关闭 / 5s / 10s / 15s / 20s / 30s` 档位自选，开机等待后自动直连最近一次使用的设备；延时期间任意车机旋钮、触屏或触摸板操作即取消本次自动连接
 - **支持已保存设备管理**（原生 `<dialog>` 确认弹窗，最多记忆 8 台）
 - **完整保留原厂设置**（音频流、音频延时、5 GHz 信道、启动延时、强制显示、后台模式、同步车机 GPS）
 - **支持浏览器本地安全刷机**（自动预检固件头/校验和/MD5，支持 Safari / Chrome 与防锁屏）及 **一键导出诊断日志 ZIP**

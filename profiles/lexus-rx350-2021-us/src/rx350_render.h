@@ -641,4 +641,69 @@ static void rx_render_frame(uint8_t *canvas, const RxResources *res,
     }
 }
 
+/* Single-Mode CarPlay Launch Screen geometry (800x480) */
+#define RX_CP_LOGO_X      91.0f   /* cx = 178 */
+#define RX_CP_LOGO_Y      156.0f
+#define RX_CP_BT_Y        312.0f
+#define RX_CP_OEM_X       65.0f
+#define RX_CP_OEM_Y       135.0f
+#define RX_CP_OEM_W       226.0f
+#define RX_CP_OEM_H       168.0f
+#define RX_CP_CARD_X      368.0f
+#define RX_CP_CARD_Y      178.0f
+#define RX_CP_CARD_W      360.0f
+#define RX_CP_CARD_H      124.0f
+#define RX_CP_CARD_R      28.0f
+
+static inline int rx_hit_test_cp_only(int x, int y) {
+    if ((float)x >= RX_CP_OEM_X - 6.0f && (float)x <= RX_CP_OEM_X + RX_CP_OEM_W + 6.0f &&
+        (float)y >= RX_CP_OEM_Y - 6.0f && (float)y <= RX_CP_OEM_Y + RX_CP_OEM_H + 6.0f) {
+        return RX_HIT_OEM_BACK;
+    }
+    if ((float)x >= RX_CP_CARD_X - 8.0f && (float)x <= RX_CP_CARD_X + RX_CP_CARD_W + 8.0f &&
+        (float)y >= RX_CP_CARD_Y - 8.0f && (float)y <= RX_CP_CARD_Y + RX_CP_CARD_H + 8.0f) {
+        return 0;
+    }
+    return RX_HIT_NONE;
+}
+
+static void rx_render_cp_launch(uint8_t *canvas, const RxResources *res,
+                                int pressed, int oem_pressed,
+                                int connecting, int spinner_phase) {
+    memset(canvas, 0, (size_t)RX_W * RX_H * 4);
+
+    /* Left floating Lexus emblem (still tappable to return to Lexus OEM Home) */
+    if (oem_pressed) {
+        rx_draw_pill(canvas,
+                     RX_CP_OEM_X + 4.0f, RX_CP_OEM_Y + 3.0f,
+                     RX_CP_OEM_W - 8.0f, RX_CP_OEM_H - 6.0f,
+                     RX_OEM_CARD_R - 2.0f,
+                     0.082f, 0.26f, 1.15f);
+    }
+    rx_blit_sprite(canvas, res, AS_LEXUS_EMBLEM, (int)RX_CP_LOGO_X, (int)RX_CP_LOGO_Y, oem_pressed ? 215 : 255);
+    rx_blit_sprite(canvas, res, connecting ? AS_BT_PAIRING : AS_BT_IDLE, 178 - 90, (int)RX_CP_BT_Y, 255);
+
+    /* Center subtle divider */
+    rx_draw_divider(canvas, 324, 128, 352, 0.13f);
+
+    /* Right CarPlay launch capsule */
+    float ix = pressed ? 5.0f : 0.0f;
+    float iy = pressed ? 2.0f : 0.0f;
+    rx_draw_pill(canvas,
+                 RX_CP_CARD_X + ix, RX_CP_CARD_Y + iy,
+                 RX_CP_CARD_W - ix * 2.0f, RX_CP_CARD_H - iy * 2.0f,
+                 RX_CP_CARD_R - (pressed ? 1.5f : 0.0f),
+                 pressed ? 0.095f : 0.055f,
+                 pressed ? 0.38f  : 0.22f,
+                 1.25f);
+
+    const int cy = 240;
+    rx_blit_sprite(canvas, res, AS_CP_54, 398, cy - 27, 255);
+    AssetEntry le = res->assets[AS_LBL_CP];
+    rx_blit_sprite(canvas, res, AS_LBL_CP, 472, cy - le.h / 2, 255);
+    if (connecting) {
+        rx_draw_spinner(canvas, 688.0f, (float)cy, spinner_phase, 0.92f);
+    }
+}
+
 #endif /* RX350_RENDER_H */
