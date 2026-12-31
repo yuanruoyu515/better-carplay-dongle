@@ -270,6 +270,65 @@ html, body {
 
 .row-danger .row-title { color: var(--danger); }
 
+/* Operating mode segmented control (immune to Safari <select> form restoration) */
+.mode-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.mode-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mode-sync-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mode-sync-btn:active { background: rgba(255, 255, 255, 0.08); }
+
+.mode-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mode-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 9px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 90ms ease;
+  touch-action: manipulation;
+  text-align: center;
+}
+
+.mode-btn:active { transform: scale(0.97); }
+.mode-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--text);
+  font-weight: 600;
+}
+
 /* Device rows */
 .dev-left {
   display: flex;
@@ -676,27 +735,27 @@ dialog::backdrop {
   <section class="section" aria-label="运行模式与自动连接">
     <h2 class="section-label">运行模式与自动连接</h2>
     <div class="card">
-      <div class="row">
-        <div>
-          <label class="row-title" for="opMode">运行模式</label>
-          <div class="row-sub">双协议选单或单协议专用模式</div>
+      <div class="row mode-row">
+        <div class="mode-head">
+          <div>
+            <div class="row-title">运行模式</div>
+            <div class="row-sub" id="modeStatusSub">正在读取当前模式…</div>
+          </div>
+          <button type="button" class="mode-sync-btn" id="btnRefreshMode">刷新状态</button>
         </div>
-        <span class="select-wrap">
-          <select id="opMode">
-            <option value="menu">双协议选单（默认）</option>
-            <option value="cp_only">单模式 CarPlay</option>
-            <option value="aa_only">单模式 Android Auto</option>
-          </select>
-          <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </span>
+        <div class="mode-seg" id="modeSeg" role="group" aria-label="运行模式">
+          <button type="button" class="mode-btn" data-mode="menu" aria-pressed="false">双协议选单</button>
+          <button type="button" class="mode-btn" data-mode="cp_only" aria-pressed="false">单 CarPlay</button>
+          <button type="button" class="mode-btn" data-mode="aa_only" aria-pressed="false">单 Android</button>
+        </div>
       </div>
       <div class="row">
         <div>
           <label class="row-title" for="autoConnDelay">自动连接上次设备</label>
-          <div class="row-sub">开机等待指定秒数后自动连接最近设备</div>
+          <div class="row-sub">开机倒计时后自动连接最近设备</div>
         </div>
         <span class="select-wrap">
-          <select id="autoConnDelay">
+          <select id="autoConnDelay" autocomplete="off">
             <option value="0">关闭（手动选择）</option>
             <option value="5">启动后 5 秒</option>
             <option value="10">启动后 10 秒</option>
@@ -708,7 +767,7 @@ dialog::backdrop {
         </span>
       </div>
     </div>
-    <p class="card-foot" id="modeHint">双协议选单模式下，延时期间任意触控或触摸板操作都会取消本次自动连接。</p>
+    <p class="card-foot" id="modeHint">双协议选单与单 CarPlay 模式下，倒计时期间任意触控或触摸板操作都会立即取消本次自动连接。</p>
   </section>
 
   <section class="section" aria-label="连接与音频设置">
@@ -962,7 +1021,7 @@ dialog::backdrop {
 
   async function loadSystemInfo() {
     try {
-      const res = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
+      const res = await fetch('/cgi-bin/getversion.cgi?_t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const kv = parseKV(await res.text());
       $('statusDot').classList.remove('offline');
@@ -1066,7 +1125,7 @@ dialog::backdrop {
 
   async function loadDevices() {
     try {
-      const res = await fetch('/cgi-bin/devices.cgi', { cache: 'no-store' });
+      const res = await fetch('/cgi-bin/devices.cgi?_t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error();
       renderDevices(await res.text());
     } catch {
@@ -1080,54 +1139,93 @@ dialog::backdrop {
   }
 
   let modeConfigLoaded = false;
+  let modeRetryTimer = null;
+  const MODE_LABELS = {
+    menu: '双协议选单（默认）',
+    cp_only: '单模式 CarPlay',
+    aa_only: '单模式 Android Auto'
+  };
+
+  function syncModeButtons() {
+    const btns = document.querySelectorAll('#modeSeg .mode-btn');
+    for (const b of btns) {
+      const active = modeConfigLoaded && b.dataset.mode === curOpMode;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    const sub = $('modeStatusSub');
+    if (sub) {
+      sub.textContent = modeConfigLoaded
+        ? `当前生效：${MODE_LABELS[curOpMode] || curOpMode}`
+        : '状态同步中（仍可直接点击目标模式强制切换）';
+    }
+  }
 
   function updateModeHint(mode) {
     const el = $('modeHint');
     if (!modeConfigLoaded) {
-      el.textContent = '模式配置读取失败，请确认已连接 Lexus-wireless 热点后刷新页面重试。';
+      el.textContent = '未能同步当前模式，可点击上方「刷新状态」或直接点击目标模式按钮强制切换。';
       return;
     }
     if (mode === 'aa_only') {
       el.textContent = '当前为单模式 Android Auto：车机不再显示设备选单界面；如需切回，请连接热点 Lexus-wireless（默认密码 88888888）访问 http://192.168.1.101/。';
     } else if (mode === 'cp_only') {
-      el.textContent = '当前为单模式 CarPlay：车机直接显示专属 CarPlay 启动屏并自动连接 iPhone（轻点车标仍可返回原车）。';
+      el.textContent = '当前为单模式 CarPlay：复用已保存的 Apple 设备列表并隐藏 Android 设备（轻点车标仍可返回原车）。';
     } else {
-      el.textContent = '双协议选单模式下，延时期间任意触控或触摸板操作都会取消本次自动连接。';
+      el.textContent = '双协议选单与单 CarPlay 模式下，倒计时期间任意触控或触摸板操作都会立即取消本次自动连接。';
     }
   }
 
-  async function loadModeConfig() {
+  function applyModeData(data) {
+    if (data && typeof data.mode === 'string' && MODE_LABELS[data.mode]) {
+      curOpMode = data.mode;
+    }
+    if (data && data.autoconn_delay !== undefined) {
+      curAutoConnDelay = String(data.autoconn_delay);
+      setSelectIfValid('autoConnDelay', curAutoConnDelay);
+    }
+    modeConfigLoaded = true;
+    $('autoConnDelay').disabled = false;
+    syncModeButtons();
+    updateModeHint(curOpMode);
+  }
+
+  async function loadModeConfig(retryLeft = 5) {
+    if (modeRetryTimer) {
+      clearTimeout(modeRetryTimer);
+      modeRetryTimer = null;
+    }
     try {
-      const res = await fetch('/cgi-bin/config.cgi', { cache: 'no-store' });
-      if (!res.ok) throw new Error();
+      const res = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' }
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      if (data && typeof data.mode === 'string') {
-        curOpMode = data.mode;
-        setSelectIfValid('opMode', curOpMode);
-      }
-      if (data && data.autoconn_delay !== undefined) {
-        curAutoConnDelay = String(data.autoconn_delay);
-        setSelectIfValid('autoConnDelay', curAutoConnDelay);
-      }
-      modeConfigLoaded = true;
-      $('opMode').disabled = false;
-      $('autoConnDelay').disabled = false;
-      updateModeHint(curOpMode);
+      if (!data || typeof data.mode !== 'string') throw new Error('bad json');
+      applyModeData(data);
+      return true;
     } catch {
-      modeConfigLoaded = false;
-      $('opMode').disabled = true;
-      $('autoConnDelay').disabled = true;
-      updateModeHint(curOpMode);
+      if (retryLeft > 0) {
+        modeRetryTimer = setTimeout(() => { loadModeConfig(retryLeft - 1); }, 1200);
+      } else {
+        modeConfigLoaded = false;
+        $('autoConnDelay').disabled = true;
+        syncModeButtons();
+        updateModeHint(curOpMode);
+      }
+      return false;
     }
   }
 
-  $('opMode').addEventListener('change', () => {
-    if (!modeConfigLoaded) return;
-    const nextMode = $('opMode').value;
-    if (nextMode === curOpMode) return;
-    const prevMode = curOpMode;
+  function requestSwitchMode(nextMode) {
+    if (!MODE_LABELS[nextMode]) return;
+    if (modeConfigLoaded && nextMode === curOpMode) {
+      showToast(`当前已是「${MODE_LABELS[nextMode]}」`);
+      return;
+    }
     let title = '切换运行模式并重启？';
-    let desc = '保存后盒子将自动重启生效（约 15 秒）。';
+    let desc = `将切换为「${MODE_LABELS[nextMode]}」并自动重启盒子生效（约 15 秒）。`;
     let okText = '切换并重启';
     let danger = false;
     if (nextMode === 'aa_only') {
@@ -1137,34 +1235,40 @@ dialog::backdrop {
       danger = true;
     } else if (nextMode === 'cp_only') {
       title = '切换为单模式 CarPlay？';
-      desc = '切换并重启后，车机将直接进入专属 CarPlay 启动屏并自动连接 iPhone，不再显示多设备选单；可随时在本网页后台切回双协议模式。';
+      desc = '切换并重启后，车机仅展示已保存的 Apple 设备列表并严格屏蔽 Android Auto（无已存 iPhone 时显示极简 CarPlay 卡片）；可随时在本网页后台切回双协议模式。';
     }
     openConfirm({
       title,
       desc,
       okText,
       danger,
-      onCancel: () => {
-        $('opMode').value = prevMode;
-      },
       onConfirm: async () => {
         try {
-          /* M1 fix: send ONLY mode so autoconn_delay is preserved server-side */
-          const url = `/cgi-bin/config.cgi?mode=${encodeURIComponent(nextMode)}&reboot=1`;
+          const url = `/cgi-bin/config.cgi?mode=${encodeURIComponent(nextMode)}&reboot=1&_t=${Date.now()}`;
           const r = await fetch(url, { method: 'POST', cache: 'no-store' });
           if (!r.ok) throw new Error();
           curOpMode = nextMode;
+          modeConfigLoaded = true;
+          syncModeButtons();
           updateModeHint(curOpMode);
           $('btnReturnMenu').disabled = true;
           $('btnReboot').disabled = true;
           showToast('模式已保存，正在重启生效…', 3500);
-          waitReconnect('正在切换模式', '盒子已重启，新模式已生效');
+          waitReconnect('正在切换模式', `盒子已重启，当前为「${MODE_LABELS[nextMode]}」`);
         } catch {
-          $('opMode').value = prevMode;
           showToast('切换失败，请检查热点连接');
         }
       }
     });
+  }
+
+  for (const btn of document.querySelectorAll('#modeSeg .mode-btn')) {
+    btn.addEventListener('click', () => requestSwitchMode(btn.dataset.mode));
+  }
+  $('btnRefreshMode').addEventListener('click', async () => {
+    $('modeStatusSub').textContent = '正在刷新…';
+    const ok = await loadModeConfig(0);
+    showToast(ok ? `已同步：${MODE_LABELS[curOpMode]}` : '刷新失败，请检查热点连接');
   });
 
   $('autoConnDelay').addEventListener('change', async () => {
@@ -1172,8 +1276,7 @@ dialog::backdrop {
     const nextDelay = $('autoConnDelay').value;
     const prevDelay = curAutoConnDelay;
     try {
-      /* M1 fix: send ONLY autoconn_delay so active opMode is never silently overwritten */
-      const url = `/cgi-bin/config.cgi?autoconn_delay=${encodeURIComponent(nextDelay)}&reboot=0`;
+      const url = `/cgi-bin/config.cgi?autoconn_delay=${encodeURIComponent(nextDelay)}&reboot=0&_t=${Date.now()}`;
       const r = await fetch(url, { method: 'POST', cache: 'no-store' });
       if (!r.ok) throw new Error();
       curAutoConnDelay = nextDelay;
@@ -1198,19 +1301,22 @@ dialog::backdrop {
       }
       if (sec <= 11) {
         try {
-          const r = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
+          const r = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), { cache: 'no-store' });
           if (r.ok) {
-            clearInterval(timer);
-            await loadSystemInfo();
-            await loadDevices();
-            await loadModeConfig();
-            $('btnReturnMenu').disabled = false;
-            $('btnReboot').disabled = false;
-            showToast(doneToast || '盒子已重启并重新连接');
+            const data = await r.json();
+            if (data && typeof data.mode === 'string') {
+              clearInterval(timer);
+              applyModeData(data);
+              await loadSystemInfo();
+              await loadDevices();
+              $('btnReturnMenu').disabled = false;
+              $('btnReboot').disabled = false;
+              showToast(doneToast || '盒子已重启并重新连接');
+            }
           }
         } catch {}
       }
-      if (sec < -20) {
+      if (sec < -25) {
         clearInterval(timer);
         $('btnReturnMenu').disabled = false;
         $('btnReboot').disabled = false;
@@ -1559,9 +1665,20 @@ dialog::backdrop {
     }
   }
 
+  window.addEventListener('pageshow', () => {
+    loadSystemInfo();
+    loadDevices();
+    loadModeConfig(3);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      loadModeConfig(2);
+    }
+  });
+
   loadSystemInfo();
   loadDevices();
-  loadModeConfig();
+  loadModeConfig(5);
 })();
 </script>
 </body>

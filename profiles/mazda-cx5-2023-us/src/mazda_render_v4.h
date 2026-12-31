@@ -322,6 +322,152 @@ static void v4_draw_spinner(uint8_t *canvas, float cx, float cy, int phase, floa
     }
 }
 
+static const GlyphEntry *v4_find_glyph(const V4Resources *res, uint32_t cp);
+
+static inline float v4_sample_glyph_alpha(const V4Resources *res, const GlyphEntry *g, float sx, float sy) {
+    if (sx < -0.5f || sy < -0.5f || sx > (float)g->w - 0.5f || sy > (float)g->h - 0.5f) return 0.0f;
+    int x0 = (int)floorf(sx), y0 = (int)floorf(sy);
+    float fx = sx - (float)x0, fy = sy - (float)y0;
+    const uint8_t *packed = res->font_buf + g->data_off;
+    float s = 0.0f;
+    for (int dy = 0; dy <= 1; dy++) {
+        int yy = y0 + dy;
+        if (yy < 0 || yy >= g->h) continue;
+        float wy = dy ? fy : (1.0f - fy);
+        for (int dx = 0; dx <= 1; dx++) {
+            int xx = x0 + dx;
+            if (xx < 0 || xx >= g->w) continue;
+            int idx = yy * g->w + xx;
+            uint8_t byte = packed[idx >> 1];
+            uint8_t v4 = (idx & 1) ? (byte & 0x0F) : (byte >> 4);
+            float wx = dx ? fx : (1.0f - fx);
+            s += ((float)v4 / 15.0f) * wx * wy;
+        }
+    }
+    return s;
+}
+
+static void v4_draw_glyph_scaled(uint8_t *canvas, const V4Resources *res, const GlyphEntry *g,
+                                 float dst_x, float dst_y, float scale, uint8_t alpha_scale) {
+    if (!g || g->w == 0 || g->h == 0 || scale <= 0.01f) return;
+    float dw = (float)g->w * scale;
+    float dh = (float)g->h * scale;
+    int x0 = (int)floorf(dst_x), y0 = (int)floorf(dst_y);
+    int x1 = (int)ceilf(dst_x + dw), y1 = (int)ceilf(dst_y + dh);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= V4_W) x1 = V4_W - 1;
+    if (y1 >= V4_H) y1 = V4_H - 1;
+    float inv_s = 1.0f / scale;
+    for (int y = y0; y <= y1; y++) {
+        float sy = (((float)y + 0.5f) - dst_y) * inv_s - 0.5f;
+        uint8_t *drow = canvas + (size_t)y * V4_W * 4;
+        for (int x = x0; x <= x1; x++) {
+            float sx = (((float)x + 0.5f) - dst_x) * inv_s - 0.5f;
+            float a = v4_sample_glyph_alpha(res, g, sx, sy);
+            if (a > 0.01f) {
+                uint8_t out_a = (uint8_t)(a * (float)alpha_scale + 0.5f);
+                v4_blend_white(drow + (size_t)x * 4, out_a);
+            }
+        }
+    }
+}
+
+/* Option A: Co-located Radial Countdown Ring + Optically Centered Tabular Second */
+static void v4_draw_countdown_ring(uint8_t *canvas, const V4Resources *res,
+                                   float cx, float cy, int rem_sec, int total_sec, float alpha_scale) {
+    if (rem_sec <= 0 || total_sec <= 0) return;
+    if (rem_sec > total_sec) rem_sec = total_sec;
+    const float radius = 15.0f;
+    const float half_w = 1.15f;
+    const float pi = 3.14159265f;
+    const float two_pi = 6.28318530f;
+    float frac = (float)rem_sec / (float)total_sec;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    float sweep = frac * two_pi;
+
+    float cap0_x = cx;
+    float cap0_y = cy - radius;
+    float end_ang = -pi * 0.5f + sweep;
+    float cap1_x = cx + radius * cosf(end_ang);
+    float cap1_y = cy + radius * sinf(end_ang);
+
+    int x0 = (int)floorf(cx - radius - 3.0f), x1 = (int)ceilf(cx + radius + 3.0f);
+    int y0 = (int)floorf(cy - radius - 3.0f), y1 = (int)ceilf(cy + radius + 3.0f);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= V4_W) x1 = V4_W - 1;
+    if (y1 >= V4_H) y1 = V4_H - 1;
+
+    for (int y = y0; y <= y1; y++) {
+        float dy = ((float)y + 0.5f) - cy;
+        uint8_t *drow = canvas + (size_t)y * V4_W * 4;
+        for (int x = x0; x <= x1; x++) {
+            float dx = ((float)x + 0.5f) - cx;
+            float r = sqrtf(dx * dx + dy * dy);
+            float rd = fabsf(r - radius) - half_w;
+            if (rd > 1.2f) continue;
+
+            float track_cov = 0.5f - rd;
+            if (track_cov < 0.0f) track_cov = 0.0f;
+            if (track_cov > 1.0f) track_cov = 1.0f;
+
+            /* Clockwise angle from 12 o'clock (-PI/2) in [0, 2*PI) */
+            float ang = atan2f(dy, dx) + pi * 0.5f;
+            if (ang < 0.0f) ang += two_pi;
+
+            float arc_cov = 0.0f;
+            if (frac >= 0.999f) {
+                arc_cov = track_cov;
+            } else if (ang <= sweep) {
+                arc_cov = track_cov;
+            } else {
+                float d0 = sqrtf((dx + cx - cap0_x) * (dx + cx - cap0_x) + (dy + cy - cap0_y) * (dy + cy - cap0_y)) - half_w;
+                float d1 = sqrtf((dx + cx - cap1_x) * (dx + cx - cap1_x) + (dy + cy - cap1_y) * (dy + cy - cap1_y)) - half_w;
+                float dcap = d0 < d1 ? d0 : d1;
+                if (dcap < 0.5f) {
+                    arc_cov = 0.5f - dcap;
+                    if (arc_cov > 1.0f) arc_cov = 1.0f;
+                }
+            }
+
+            float a = track_cov * 0.14f;
+            float fg = arc_cov * 0.92f;
+            if (fg > a) a = fg;
+            a *= alpha_scale;
+            if (a > 0.004f) {
+                v4_blend_white(drow + (size_t)x * 4, (uint8_t)(a * 255.0f + 0.5f));
+            }
+        }
+    }
+
+    /* Optically centered tabular digits from existing font atlas */
+    char num[8];
+    int nlen = snprintf(num, sizeof(num), "%d", rem_sec);
+    if (nlen <= 0 || nlen > 2) return;
+    const GlyphEntry *gs[2] = { NULL, NULL };
+    float scale = (nlen == 1) ? 0.50f : 0.41f;
+    float gap = (nlen == 2) ? 1.2f : 0.0f;
+    float total_w = 0.0f, max_h = 0.0f;
+    for (int i = 0; i < nlen; i++) {
+        gs[i] = v4_find_glyph(res, (uint32_t)(unsigned char)num[i]);
+        if (!gs[i]) return;
+        total_w += (float)gs[i]->w * scale;
+        float gh = (float)gs[i]->h * scale;
+        if (gh > max_h) max_h = gh;
+    }
+    total_w += gap;
+    float cur_x = cx - total_w * 0.5f;
+    uint8_t txt_a = (uint8_t)(0.94f * alpha_scale * 255.0f + 0.5f);
+    for (int i = 0; i < nlen; i++) {
+        float gw = (float)gs[i]->w * scale;
+        float gh = (float)gs[i]->h * scale;
+        v4_draw_glyph_scaled(canvas, res, gs[i], cur_x, cy - gh * 0.5f, scale, txt_a);
+        cur_x += gw + gap;
+    }
+}
+
 static const GlyphEntry *v4_find_glyph(const V4Resources *res, uint32_t cp) {
     uint32_t lo = 0, hi = res->glyph_count;
     while (lo < hi) {
@@ -475,7 +621,8 @@ static void v4_render_frame(uint8_t *canvas, const V4Resources *res,
                             int focus_idx, int pressed,
                             int spinner_row, int spinner_phase,
                             int pairing_active, int timeout_row,
-                            int delete_row) {
+                            int delete_row,
+                            int countdown_sec, int countdown_total) {
     memset(canvas, 0, (size_t)V4_W * V4_H * 4);
 
     /* 1. Left Brand Zone (exact V3.1 geometry: cx=270, emblem 184x184 at y=131) */
@@ -578,16 +725,21 @@ static void v4_render_frame(uint8_t *canvas, const V4Resources *res,
             AssetEntry te = res->assets[AS_LBL_TIMEOUT];
             int tx = (int)roundf(stage_x + stage_w - 28.0f) - te.w + 4;
             v4_blit_sprite(canvas, res, AS_LBL_TIMEOUT, tx, cy - te.h / 2, 118);
+        } else if (i == 0 && countdown_sec > 0 && countdown_total > 0 &&
+                   spinner_row < 0 && delete_row < 0 && timeout_row < 0) {
+            float sp_cx = stage_x + stage_w - 42.0f;
+            v4_draw_countdown_ring(canvas, res, sp_cx, (float)cy, countdown_sec, countdown_total, 1.0f);
         }
     }
 }
 
 /*
- * Dedicated Single-Mode CarPlay Launch Screen (1280x480 minimalist OLED):
- * Centered Mazda emblem + Bluetooth ID | hairline divider | CarPlay launch capsule + spinner.
+ * Dedicated Single-Mode CarPlay Launch Screen (1280x480 minimalist OLED, 0-saved-iPhone fallback):
+ * Centered Mazda emblem + Bluetooth ID | hairline divider | CarPlay launch capsule + spinner/ring.
  */
 static void v4_render_cp_launch(uint8_t *canvas, const V4Resources *res,
-                                int pressed, int connecting, int spinner_phase) {
+                                int pressed, int connecting, int spinner_phase,
+                                int countdown_sec, int countdown_total) {
     memset(canvas, 0, (size_t)V4_W * V4_H * 4);
 
     /* Left brand emblem + BT identifier */
@@ -619,6 +771,8 @@ static void v4_render_cp_launch(uint8_t *canvas, const V4Resources *res,
     v4_blit_sprite(canvas, res, AS_LBL_CP, 754, cy - le.h / 2, 255);
     if (connecting) {
         v4_draw_spinner(canvas, 962.0f, (float)cy, spinner_phase, 0.90f);
+    } else if (countdown_sec > 0 && countdown_total > 0) {
+        v4_draw_countdown_ring(canvas, res, 962.0f, (float)cy, countdown_sec, countdown_total, 1.0f);
     }
 }
 

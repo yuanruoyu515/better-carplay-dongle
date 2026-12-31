@@ -18,7 +18,7 @@ read_cfg() {
 read_cfg
 
 if [ "$REQUEST_METHOD" = "GET" ]; then
-  printf "Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n"
+  printf "Content-Type: application/json\r\nCache-Control: no-store, no-cache, must-revalidate, max-age=0\r\nPragma: no-cache\r\nExpires: 0\r\n\r\n"
   printf '{"mode":"%s","autoconn_delay":%s}\n' "$CUR_MODE" "$CUR_DELAY"
   exit 0
 fi
@@ -101,7 +101,7 @@ else
   exit 0
 fi
 
-printf "Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n"
+printf "Content-Type: application/json\r\nCache-Control: no-store, no-cache, must-revalidate, max-age=0\r\nPragma: no-cache\r\nExpires: 0\r\n\r\n"
 printf '{"ok":true,"mode":"%s","autoconn_delay":%s,"reboot":%s}\n' "$NEW_MODE" "$NEW_DELAY" "$DO_REBOOT"
 
 if [ "$DO_REBOOT" = "1" ]; then
