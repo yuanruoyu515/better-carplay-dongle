@@ -221,6 +221,7 @@ static int64_t  g_tp_down_ms = 0;
 static int      g_hid_diag_logged = 0;
 
 static char g_target_mac[16] = {0};
+static char g_pairing_accepted_mac[16] = {0}; /* H1 fix: exempt mid-pairing phone from displayed-device filter */
 static volatile int g_target_proto = PROTO_ANY;
 
 /* Live BT connection state captured via BtServicePrivate::msgProc */
@@ -730,6 +731,11 @@ static void reload_menu_rows_safe(void) {
     if (cp_single != g_cp_only_single_card || tmp_count != g_row_count ||
         memcmp(tmp, g_rows, (size_t)tmp_count * sizeof(MenuRow)) != 0) {
         changed = 1;
+        if (cp_single != g_cp_only_single_card) {
+            /* M1 fix: clear any in-progress press across single-card <-> list layout flip */
+            g_pressed = 0;
+            g_long_press_fired = 0;
+        }
         g_cp_only_single_card = cp_single;
         memcpy(g_rows, tmp, sizeof(g_rows));
         g_row_count = tmp_count;
@@ -1010,7 +1016,9 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
             char mac12[13];
             if (normalize_mac12(msg + 2, mac12)) {
                 char target_snap[16] = {0};
+                char pairing_ok_snap[16] = {0};
                 int cur_state = ST_IDLE;
+                int cur_single = 0;
                 uint32_t cur_gen = 0;
                 pthread_mutex_lock(&g_mu);
                 strcpy(g_cur_bt_mac, mac12);
@@ -1018,8 +1026,10 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
                 g_cur_bt_proto = PROTO_ANY;
                 g_block_cur_bt = 0;
                 cur_state = g_state;
+                cur_single = g_cp_only_single_card;
                 cur_gen = g_commit_gen;
                 snprintf(target_snap, sizeof(target_snap), "%s", g_target_mac);
+                snprintf(pairing_ok_snap, sizeof(pairing_ok_snap), "%s", g_pairing_accepted_mac);
                 pthread_mutex_unlock(&g_mu);
 
                 if (MENU_LIVE() && g_op_mode == MODE_CP_ONLY && is_saved_aa_mac(mac12)) {
@@ -1028,7 +1038,7 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
                     trigger_kick_wrong(cur_gen);
                     return;
                 }
-                if (MENU_LIVE() && !g_cp_only_single_card && cur_state == ST_CONNECTING_DEV && target_snap[0] != '\0') {
+                if (MENU_LIVE() && !cur_single && cur_state == ST_CONNECTING_DEV && target_snap[0] != '\0') {
                     if (strcasecmp(mac12, target_snap) != 0) {
                         g_block_cur_bt = 1;
                         mlog("BT MAC filter: incoming %s != target %s -> blocking & kicking!",
@@ -1038,12 +1048,23 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
                     } else {
                         mlog("BT MAC filter: exact target %s connected!", mac12);
                     }
-                } else if (MENU_LIVE() && !g_cp_only_single_card && cur_state == ST_PAIRING && is_displayed_device_mac(mac12)) {
-                    g_block_cur_bt = 1;
-                    mlog("BT pairing filter: incoming %s already in device list -> blocking & kicking!",
-                         mac12);
-                    trigger_kick_wrong(cur_gen);
-                    return;
+                } else if (MENU_LIVE() && !cur_single && cur_state == ST_PAIRING && is_displayed_device_mac(mac12)) {
+                    /* H1 fix: if this phone was already accepted in this pairing session, do not kick on brief BT drop/reconnect */
+                    if (pairing_ok_snap[0] && strcasecmp(mac12, pairing_ok_snap) == 0) {
+                        mlog("BT pairing: allowing reconnect of mid-pairing phone %s", mac12);
+                    } else {
+                        g_block_cur_bt = 1;
+                        mlog("BT pairing filter: incoming %s already in device list -> blocking & kicking!",
+                             mac12);
+                        trigger_kick_wrong(cur_gen);
+                        return;
+                    }
+                } else if (MENU_LIVE() && cur_state == ST_PAIRING) {
+                    pthread_mutex_lock(&g_mu);
+                    if (g_state == ST_PAIRING) {
+                        snprintf(g_pairing_accepted_mac, sizeof(g_pairing_accepted_mac), "%s", mac12);
+                    }
+                    pthread_mutex_unlock(&g_mu);
                 }
             }
         } else if (strncmp(msg, "SA", 2) == 0) {
@@ -1554,6 +1575,8 @@ static void trigger_cp_only_connect(int open_only, const char *reason) {
     if (!ca) return;
 
     pthread_mutex_lock(&g_mu);
+    g_live_session_started = 0; /* H1 fix: clear stale live flag on every new connect */
+    g_pairing_accepted_mac[0] = '\0';
     g_boot_autoconn_done = 1;
     g_autoconn_armed = 0;
     g_commit_gen++;
@@ -1620,13 +1643,18 @@ static void *cancel_bt_worker(void *arg) {
 }
 
 static void on_nav_direction(int dir, const char *src) {
-    if (g_cp_only_single_card) return;
     pthread_mutex_lock(&g_mu);
+    /* M2 fix: always disarm boot auto-connect before single-card early return */
     if (g_autoconn_armed) {
         g_autoconn_armed = 0;
         g_boot_autoconn_done = 1;
         g_dirty = 1;
+        pthread_cond_signal(&g_cv);
         mlog("AUTO_CONNECT: cancelled by %s nav", src);
+    }
+    if (g_cp_only_single_card) {
+        pthread_mutex_unlock(&g_mu);
+        return;
     }
     int cancelled_del = 0;
     if (g_state == ST_DELETE_CONFIRM) {
@@ -1692,6 +1720,8 @@ static void on_back_button(const char *src) {
         pthread_cond_signal(&g_cv);
     } else if (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) {
         g_pressed = 0;
+        g_live_session_started = 0; /* H1 fix */
+        g_pairing_accepted_mac[0] = '\0';
         g_commit_gen++;
         cancel_gen = g_commit_gen;
         g_state = ST_IDLE;
@@ -1719,39 +1749,42 @@ static void on_back_button(const char *src) {
 }
 
 static void on_select_action(int down, int hold_ms, const char *src) {
+    CommitArgs *ca = NULL;
+    char del_mac[16] = {0};
+    int do_cancel_bt = 0;
+    int trigger_cp_now = 0;
+    uint32_t cancel_gen = 0;
+
+    pthread_mutex_lock(&g_mu);
+    /* M2 fix: disarm boot auto-connect on press-down even on single card */
+    if (g_autoconn_armed) {
+        g_autoconn_armed = 0;
+        g_boot_autoconn_done = 1;
+        g_dirty = 1;
+        pthread_cond_signal(&g_cv);
+        mlog("AUTO_CONNECT: cancelled by %s select", src);
+    }
     if (g_cp_only_single_card) {
-        int trigger_now = 0;
-        pthread_mutex_lock(&g_mu);
         if (down) {
             if (!g_pressed) {
                 g_pressed = 1;
+                g_press_down_ms = now_mono_ms(); /* M1 fix */
+                g_press_hold_threshold_ms = hold_ms;
+                g_long_press_fired = 0;
                 g_dirty = 1;
                 pthread_cond_signal(&g_cv);
             }
         } else if (g_pressed) {
             g_pressed = 0;
             g_dirty = 1;
-            trigger_now = 1;
+            trigger_cp_now = 1;
             pthread_cond_signal(&g_cv);
         }
         pthread_mutex_unlock(&g_mu);
-        if (trigger_now) {
+        if (trigger_cp_now) {
             trigger_cp_only_connect(0, src);
         }
         return;
-    }
-
-    CommitArgs *ca = NULL;
-    char del_mac[16] = {0};
-    int do_cancel_bt = 0;
-    uint32_t cancel_gen = 0;
-
-    pthread_mutex_lock(&g_mu);
-    if (g_autoconn_armed) {
-        g_autoconn_armed = 0;
-        g_boot_autoconn_done = 1;
-        g_dirty = 1;
-        mlog("AUTO_CONNECT: cancelled by %s select", src);
     }
 
     if (down) {
@@ -1788,6 +1821,8 @@ static void on_select_action(int down, int hold_ms, const char *src) {
                    (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) &&
                    g_selected == g_active_row) {
             g_pressed = 0;
+            g_live_session_started = 0; /* H1 fix */
+            g_pairing_accepted_mac[0] = '\0';
             g_commit_gen++;
             cancel_gen = g_commit_gen;
             g_state = ST_IDLE;
@@ -1807,6 +1842,8 @@ static void on_select_action(int down, int hold_ms, const char *src) {
             int idx = g_selected;
             if (idx >= 0 && idx < g_row_count) {
                 const MenuRow *row = &g_rows[idx];
+                g_live_session_started = 0; /* H1 fix */
+                g_pairing_accepted_mac[0] = '\0';
                 g_timeout_row = -1;
                 g_delete_row = -1;
                 g_active_row = idx;
@@ -1996,17 +2033,16 @@ static void on_touchpad_event(const uint8_t *hid, size_t len) {
         g_tp_start_y = y;
         g_tp_swiped = click ? 1 : 0;
         g_tp_down_ms = now;
-        if (!g_cp_only_single_card) {
-            pthread_mutex_lock(&g_mu);
-            if (g_autoconn_armed) {
-                g_autoconn_armed = 0;
-                g_boot_autoconn_done = 1;
-                g_dirty = 1;
-                pthread_cond_signal(&g_cv);
-                mlog("AUTO_CONNECT: cancelled by TOUCHPAD touch");
-            }
-            pthread_mutex_unlock(&g_mu);
+        /* M2 fix: touchpad touch always cancels pending boot countdown (even on single card) */
+        pthread_mutex_lock(&g_mu);
+        if (g_autoconn_armed) {
+            g_autoconn_armed = 0;
+            g_boot_autoconn_done = 1;
+            g_dirty = 1;
+            pthread_cond_signal(&g_cv);
+            mlog("AUTO_CONNECT: cancelled by TOUCHPAD touch");
         }
+        pthread_mutex_unlock(&g_mu);
     } else if (finger && g_tp_touching && !g_tp_click_down) {
         int dy = y - g_tp_anchor_y;
         int dx = x - g_tp_anchor_x;
@@ -2715,6 +2751,7 @@ static void *menu_render_thread(void *arg) {
         int stop_bt_for_del = 0;
         int autoconn_active = 0;
         int fire_cp_autoconn = 0;
+        uint32_t fire_cp_gen = 0;
         int cd_sec = 0, cd_total = 0;
         CommitArgs *auto_ca = NULL;
 
@@ -2730,9 +2767,12 @@ static void *menu_render_thread(void *arg) {
                 g_boot_autoconn_done = 1;
                 if (single_card) {
                     fire_cp_autoconn = 1;
+                    fire_cp_gen = g_commit_gen;
                 } else if (g_row_count > 0 &&
                            (g_rows[0].kind == ROW_DEVICE_CP || g_rows[0].kind == ROW_DEVICE_AA)) {
                     const MenuRow *row = &g_rows[0];
+                    g_live_session_started = 0; /* H1 fix */
+                    g_pairing_accepted_mac[0] = '\0';
                     g_selected = 0;
                     g_pressed = 0;
                     g_timeout_row = -1;
@@ -2771,6 +2811,8 @@ static void *menu_render_thread(void *arg) {
                     g_long_press_fired = 1;
                     g_pressed = 0;
                     if (g_state != ST_IDLE) {
+                        g_live_session_started = 0; /* H1 fix */
+                        g_pairing_accepted_mac[0] = '\0';
                         g_commit_gen++;
                         g_active_row = -1;
                         g_target_mac[0] = '\0';
@@ -2816,7 +2858,7 @@ static void *menu_render_thread(void *arg) {
         g_dirty     = 0;
         pthread_mutex_unlock(&g_mu);
 
-        if (fire_cp_autoconn) {
+        if (fire_cp_autoconn && !p->stop && g_commit_gen == fire_cp_gen) {
             trigger_cp_only_connect(0, "BOOT_DELAY");
             active_row = 0;
             cd_sec = 0;
@@ -2951,6 +2993,7 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
     }
 
     int was_live = 0;
+    int was_single_card = 0; /* L3 fix: snapshot once under g_mu */
     uint32_t ret_gen = 0;
     pthread_mutex_lock(&g_mu);
     g_prev_knob_select = 0;
@@ -2961,10 +3004,12 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
     g_tp_touching = 0;
     g_tp_click_down = 0;
     g_oem_pressed = 0;
+    was_single_card = g_cp_only_single_card;
 
     if (g_live_session_started || (g_state == ST_CONNECTING_DEV && g_commit_worker_count == 0)) {
         was_live = 1;
         g_live_session_started = 0;
+        g_pairing_accepted_mac[0] = '\0';
         g_boot_autoconn_done = 1;
         g_autoconn_armed = 0;
         g_commit_gen++;
@@ -2978,7 +3023,7 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
         g_timeout_row = -1;
         g_target_mac[0] = '\0';
         g_block_cur_bt = 0;
-        if (g_cp_only_single_card) {
+        if (was_single_card) {
             g_state = ST_PAIRING;
             g_target_proto = PROTO_CP;
             g_bt_opened = 1;
@@ -2994,7 +3039,7 @@ static void custom_sr_init(void *self, void *cb, int w, int h, int fps) {
     pthread_mutex_unlock(&g_mu);
 
     if (was_live) {
-        if (g_cp_only_single_card) {
+        if (was_single_card) {
             mlog("ScreenRecord RX350: CP_ONLY fallback post-session -> open CarPlay discovery (gen=%u)", ret_gen);
             trigger_cp_only_connect(1, "POST_LIVE");
         } else {

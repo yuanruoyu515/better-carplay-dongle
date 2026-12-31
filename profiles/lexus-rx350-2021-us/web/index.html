@@ -755,7 +755,7 @@ dialog::backdrop {
           <div class="row-sub">开机倒计时后自动连接最近设备</div>
         </div>
         <span class="select-wrap">
-          <select id="autoConnDelay" autocomplete="off">
+          <select id="autoConnDelay" autocomplete="off" disabled>
             <option value="0">关闭（手动选择）</option>
             <option value="5">启动后 5 秒</option>
             <option value="10">启动后 10 秒</option>
@@ -1021,7 +1021,7 @@ dialog::backdrop {
 
   async function loadSystemInfo() {
     try {
-      const res = await fetch('/cgi-bin/getversion.cgi?_t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const kv = parseKV(await res.text());
       $('statusDot').classList.remove('offline');
@@ -1065,7 +1065,9 @@ dialog::backdrop {
     if (items.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = '暂无已保存设备，车机将显示 CarPlay / Android Auto 选单';
+      empty.textContent = (modeConfigLoaded && curOpMode === 'cp_only')
+        ? '暂无已保存设备，车机将显示极简 CarPlay 配对卡片'
+        : '暂无已保存设备，车机将显示 CarPlay / Android Auto 选单';
       card.appendChild(empty);
       return;
     }
@@ -1139,12 +1141,24 @@ dialog::backdrop {
   }
 
   let modeConfigLoaded = false;
+  let modeConfigStale = false;
   let modeRetryTimer = null;
+  let modeReqSeq = 0; /* M4 fix: invalidate stale in-flight GETs across POSTs/refreshes */
+  let reconnectTimer = null;
+  let reconnectInFlight = false; /* L2 fix: prevent overlapping waitReconnect polls */
   const MODE_LABELS = {
     menu: '双协议选单（默认）',
     cp_only: '单模式 CarPlay',
     aa_only: '单模式 Android Auto'
   };
+
+  function setModeControlsBusy(busy) {
+    for (const b of document.querySelectorAll('#modeSeg .mode-btn')) {
+      b.disabled = busy;
+    }
+    $('btnRefreshMode').disabled = busy;
+    $('autoConnDelay').disabled = busy || !modeConfigLoaded;
+  }
 
   function syncModeButtons() {
     const btns = document.querySelectorAll('#modeSeg .mode-btn');
@@ -1155,9 +1169,13 @@ dialog::backdrop {
     }
     const sub = $('modeStatusSub');
     if (sub) {
-      sub.textContent = modeConfigLoaded
-        ? `当前生效：${MODE_LABELS[curOpMode] || curOpMode}`
-        : '状态同步中（仍可直接点击目标模式强制切换）';
+      if (modeConfigLoaded) {
+        sub.textContent = modeConfigStale
+          ? `上次同步：${MODE_LABELS[curOpMode] || curOpMode}（刷新失败，可重试）`
+          : `当前生效：${MODE_LABELS[curOpMode] || curOpMode}`;
+      } else {
+        sub.textContent = '状态同步中（仍可直接点击目标模式强制切换）';
+      }
     }
   }
 
@@ -1185,6 +1203,7 @@ dialog::backdrop {
       setSelectIfValid('autoConnDelay', curAutoConnDelay);
     }
     modeConfigLoaded = true;
+    modeConfigStale = false;
     $('autoConnDelay').disabled = false;
     syncModeButtons();
     updateModeHint(curOpMode);
@@ -1195,6 +1214,7 @@ dialog::backdrop {
       clearTimeout(modeRetryTimer);
       modeRetryTimer = null;
     }
+    const seq = ++modeReqSeq;
     try {
       const res = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), {
         cache: 'no-store',
@@ -1203,14 +1223,20 @@ dialog::backdrop {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (!data || typeof data.mode !== 'string') throw new Error('bad json');
+      if (seq !== modeReqSeq) return false; /* M4 fix: drop superseded response */
       applyModeData(data);
       return true;
     } catch {
+      if (seq !== modeReqSeq) return false;
       if (retryLeft > 0) {
         modeRetryTimer = setTimeout(() => { loadModeConfig(retryLeft - 1); }, 1200);
       } else {
-        modeConfigLoaded = false;
-        $('autoConnDelay').disabled = true;
+        /* M4 fix: keep last known-good state as stale instead of wiping it */
+        if (modeConfigLoaded) {
+          modeConfigStale = true;
+        } else {
+          $('autoConnDelay').disabled = true;
+        }
         syncModeButtons();
         updateModeHint(curOpMode);
       }
@@ -1220,7 +1246,7 @@ dialog::backdrop {
 
   function requestSwitchMode(nextMode) {
     if (!MODE_LABELS[nextMode]) return;
-    if (modeConfigLoaded && nextMode === curOpMode) {
+    if (modeConfigLoaded && !modeConfigStale && nextMode === curOpMode) {
       showToast(`当前已是「${MODE_LABELS[nextMode]}」`);
       return;
     }
@@ -1244,17 +1270,21 @@ dialog::backdrop {
       danger,
       onConfirm: async () => {
         try {
+          modeReqSeq++;
+          if (modeRetryTimer) { clearTimeout(modeRetryTimer); modeRetryTimer = null; }
           const url = `/cgi-bin/config.cgi?mode=${encodeURIComponent(nextMode)}&reboot=1&_t=${Date.now()}`;
           const r = await fetch(url, { method: 'POST', cache: 'no-store' });
           if (!r.ok) throw new Error();
           curOpMode = nextMode;
           modeConfigLoaded = true;
+          modeConfigStale = false;
           syncModeButtons();
           updateModeHint(curOpMode);
           $('btnReturnMenu').disabled = true;
           $('btnReboot').disabled = true;
+          setModeControlsBusy(true);
           showToast('模式已保存，正在重启生效…', 3500);
-          waitReconnect('正在切换模式', `盒子已重启，当前为「${MODE_LABELS[nextMode]}」`);
+          waitReconnect('正在切换模式', null);
         } catch {
           showToast('切换失败，请检查热点连接');
         }
@@ -1276,6 +1306,7 @@ dialog::backdrop {
     const nextDelay = $('autoConnDelay').value;
     const prevDelay = curAutoConnDelay;
     try {
+      modeReqSeq++;
       const url = `/cgi-bin/config.cgi?autoconn_delay=${encodeURIComponent(nextDelay)}&reboot=0&_t=${Date.now()}`;
       const r = await fetch(url, { method: 'POST', cache: 'no-store' });
       if (!r.ok) throw new Error();
@@ -1289,35 +1320,54 @@ dialog::backdrop {
 
   // Quick control: Return to main menu & Reboot
   function waitReconnect(label, doneToast) {
+    if (reconnectTimer) {
+      clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+    reconnectInFlight = false;
+    setModeControlsBusy(true);
     let sec = 18;
     $('statusDot').classList.add('offline');
     $('versionLabel').textContent = `${label}（约 ${sec}s）`;
-    const timer = setInterval(async () => {
+    reconnectTimer = setInterval(async () => {
       sec--;
       if (sec > 0) {
         $('versionLabel').textContent = `${label}（约 ${sec}s）`;
       } else {
         $('versionLabel').textContent = '正在重新连接…';
       }
-      if (sec <= 11) {
+      if (sec <= 11 && !reconnectInFlight) {
+        reconnectInFlight = true;
         try {
-          const r = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), { cache: 'no-store' });
+          const r = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), {
+            cache: 'no-store',
+            headers: { 'Cache-Control': 'no-cache' }
+          });
           if (r.ok) {
             const data = await r.json();
             if (data && typeof data.mode === 'string') {
-              clearInterval(timer);
+              clearInterval(reconnectTimer);
+              reconnectTimer = null;
+              reconnectInFlight = false;
+              modeReqSeq++;
               applyModeData(data);
+              setModeControlsBusy(false);
               await loadSystemInfo();
               await loadDevices();
               $('btnReturnMenu').disabled = false;
               $('btnReboot').disabled = false;
-              showToast(doneToast || '盒子已重启并重新连接');
+              showToast(doneToast || `盒子已重启，当前为「${MODE_LABELS[data.mode] || data.mode}」`);
+              return;
             }
           }
         } catch {}
+        reconnectInFlight = false;
       }
       if (sec < -25) {
-        clearInterval(timer);
+        clearInterval(reconnectTimer);
+        reconnectTimer = null;
+        reconnectInFlight = false;
+        setModeControlsBusy(false);
         $('btnReturnMenu').disabled = false;
         $('btnReboot').disabled = false;
         $('versionLabel').textContent = '请重新连接 Lexus-wireless 热点后刷新';
@@ -1665,13 +1715,15 @@ dialog::backdrop {
     }
   }
 
-  window.addEventListener('pageshow', () => {
-    loadSystemInfo();
-    loadDevices();
-    loadModeConfig(3);
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && !reconnectTimer) {
+      loadSystemInfo();
+      loadDevices();
+      loadModeConfig(3);
+    }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && !reconnectTimer) {
       loadModeConfig(2);
     }
   });

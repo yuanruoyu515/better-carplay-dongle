@@ -550,12 +550,19 @@ static void rx_draw_glyph_scaled(uint8_t *canvas, const RxResources *res, const 
     if (x1 >= RX_W) x1 = RX_W - 1;
     if (y1 >= RX_H) y1 = RX_H - 1;
     float inv_s = 1.0f / scale;
+    float step = 0.25f * inv_s;
     for (int y = y0; y <= y1; y++) {
-        float sy = (((float)y + 0.5f) - dst_y) * inv_s - 0.5f;
+        float sy_c = (((float)y + 0.5f) - dst_y) * inv_s - 0.5f;
         uint8_t *drow = canvas + (size_t)y * RX_W * 4;
         for (int x = x0; x <= x1; x++) {
-            float sx = (((float)x + 0.5f) - dst_x) * inv_s - 0.5f;
-            float a = rx_sample_glyph_alpha(res, g, sx, sy);
+            float sx_c = (((float)x + 0.5f) - dst_x) * inv_s - 0.5f;
+            /* L5 fix: 2x2 area supersampling so 0.42x downsampled digit strokes stay uniform */
+            float a = 0.25f * (
+                rx_sample_glyph_alpha(res, g, sx_c - step, sy_c - step) +
+                rx_sample_glyph_alpha(res, g, sx_c + step, sy_c - step) +
+                rx_sample_glyph_alpha(res, g, sx_c - step, sy_c + step) +
+                rx_sample_glyph_alpha(res, g, sx_c + step, sy_c + step)
+            );
             if (a > 0.01f) {
                 uint8_t out_a = (uint8_t)(a * (float)alpha_scale + 0.5f);
                 rx_blend_white(drow + (size_t)x * 4, out_a);
@@ -637,23 +644,26 @@ static void rx_draw_countdown_ring(uint8_t *canvas, const RxResources *res,
     if (nlen <= 0 || nlen > 2) return;
     const GlyphEntry *gs[2] = { NULL, NULL };
     float scale = (nlen == 1) ? 0.52f : 0.42f;
-    float gap = (nlen == 2) ? 1.1f : 0.0f;
-    float total_w = 0.0f, max_h = 0.0f;
+    float cell_w = 0.0f;
+    for (uint32_t d = '0'; d <= '9'; d++) {
+        const GlyphEntry *dg = rx_find_glyph(res, d);
+        if (dg && (float)dg->w * scale > cell_w) cell_w = (float)dg->w * scale;
+    }
     for (int i = 0; i < nlen; i++) {
         gs[i] = rx_find_glyph(res, (uint32_t)(unsigned char)num[i]);
         if (!gs[i]) return;
-        total_w += (float)gs[i]->w * scale;
-        float gh = (float)gs[i]->h * scale;
-        if (gh > max_h) max_h = gh;
     }
-    total_w += gap;
+    /* L5 fix: true fixed-cell tabular advance so digits containing '1' never jitter horizontally */
+    float gap = (nlen == 2) ? 0.8f : 0.0f;
+    float total_w = (float)nlen * cell_w + gap;
     float cur_x = cx - total_w * 0.5f;
     uint8_t txt_a = (uint8_t)(0.94f * alpha_scale * 255.0f + 0.5f);
     for (int i = 0; i < nlen; i++) {
         float gw = (float)gs[i]->w * scale;
         float gh = (float)gs[i]->h * scale;
-        rx_draw_glyph_scaled(canvas, res, gs[i], cur_x, cy - gh * 0.5f, scale, txt_a);
-        cur_x += gw + gap;
+        float x_off = (cell_w - gw) * 0.5f;
+        rx_draw_glyph_scaled(canvas, res, gs[i], cur_x + x_off, cy - gh * 0.5f, scale, txt_a);
+        cur_x += cell_w + gap;
     }
 }
 

@@ -359,12 +359,19 @@ static void v4_draw_glyph_scaled(uint8_t *canvas, const V4Resources *res, const 
     if (x1 >= V4_W) x1 = V4_W - 1;
     if (y1 >= V4_H) y1 = V4_H - 1;
     float inv_s = 1.0f / scale;
+    float step = 0.25f * inv_s;
     for (int y = y0; y <= y1; y++) {
-        float sy = (((float)y + 0.5f) - dst_y) * inv_s - 0.5f;
+        float sy_c = (((float)y + 0.5f) - dst_y) * inv_s - 0.5f;
         uint8_t *drow = canvas + (size_t)y * V4_W * 4;
         for (int x = x0; x <= x1; x++) {
-            float sx = (((float)x + 0.5f) - dst_x) * inv_s - 0.5f;
-            float a = v4_sample_glyph_alpha(res, g, sx, sy);
+            float sx_c = (((float)x + 0.5f) - dst_x) * inv_s - 0.5f;
+            /* L5 fix: 2x2 area supersampling so 0.41x downsampled digit strokes stay uniform */
+            float a = 0.25f * (
+                v4_sample_glyph_alpha(res, g, sx_c - step, sy_c - step) +
+                v4_sample_glyph_alpha(res, g, sx_c + step, sy_c - step) +
+                v4_sample_glyph_alpha(res, g, sx_c - step, sy_c + step) +
+                v4_sample_glyph_alpha(res, g, sx_c + step, sy_c + step)
+            );
             if (a > 0.01f) {
                 uint8_t out_a = (uint8_t)(a * (float)alpha_scale + 0.5f);
                 v4_blend_white(drow + (size_t)x * 4, out_a);
@@ -442,29 +449,32 @@ static void v4_draw_countdown_ring(uint8_t *canvas, const V4Resources *res,
         }
     }
 
-    /* Optically centered tabular digits from existing font atlas */
+    /* Optically centered true tabular digits from existing font atlas */
     char num[8];
     int nlen = snprintf(num, sizeof(num), "%d", rem_sec);
     if (nlen <= 0 || nlen > 2) return;
     const GlyphEntry *gs[2] = { NULL, NULL };
     float scale = (nlen == 1) ? 0.50f : 0.41f;
-    float gap = (nlen == 2) ? 1.2f : 0.0f;
-    float total_w = 0.0f, max_h = 0.0f;
+    float cell_w = 0.0f;
+    for (uint32_t d = '0'; d <= '9'; d++) {
+        const GlyphEntry *dg = v4_find_glyph(res, d);
+        if (dg && (float)dg->w * scale > cell_w) cell_w = (float)dg->w * scale;
+    }
     for (int i = 0; i < nlen; i++) {
         gs[i] = v4_find_glyph(res, (uint32_t)(unsigned char)num[i]);
         if (!gs[i]) return;
-        total_w += (float)gs[i]->w * scale;
-        float gh = (float)gs[i]->h * scale;
-        if (gh > max_h) max_h = gh;
     }
-    total_w += gap;
+    /* L5 fix: true fixed-cell tabular advance so digits containing '1' never jitter horizontally */
+    float gap = (nlen == 2) ? 0.8f : 0.0f;
+    float total_w = (float)nlen * cell_w + gap;
     float cur_x = cx - total_w * 0.5f;
     uint8_t txt_a = (uint8_t)(0.94f * alpha_scale * 255.0f + 0.5f);
     for (int i = 0; i < nlen; i++) {
         float gw = (float)gs[i]->w * scale;
         float gh = (float)gs[i]->h * scale;
-        v4_draw_glyph_scaled(canvas, res, gs[i], cur_x, cy - gh * 0.5f, scale, txt_a);
-        cur_x += gw + gap;
+        float x_off = (cell_w - gw) * 0.5f;
+        v4_draw_glyph_scaled(canvas, res, gs[i], cur_x + x_off, cy - gh * 0.5f, scale, txt_a);
+        cur_x += cell_w + gap;
     }
 }
 
