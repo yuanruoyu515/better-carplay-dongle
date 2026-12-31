@@ -1,6 +1,10 @@
 <div align="center">
 
-<img src="docs/images/banner-better-carplay-dongle-v2.png" alt="Better CarPlay Dongle — 开源双协议 CarPlay & Android Auto 定制固件（马自达 CX-5 + 雷克萨斯 RX350 双实车方案）" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png" />
+  <img src="docs/images/banner-light.png" alt="Better CarPlay Dongle — 开源双协议 CarPlay & Android Auto 定制固件" width="100%" />
+</picture>
 
 # Better CarPlay Dongle
 

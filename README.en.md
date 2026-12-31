@@ -1,6 +1,10 @@
 <div align="center">
 
-<img src="docs/images/banner-better-carplay-dongle-v2.png" alt="Better CarPlay Dongle — Open-Source Dual-Protocol CarPlay & Android Auto Custom Firmware (Mazda CX-5 + Lexus RX350)" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png" />
+  <img src="docs/images/banner-light.png" alt="Better CarPlay Dongle — Open-Source Dual-Protocol CarPlay & Android Auto Custom Firmware" width="100%" />
+</picture>
 
 # Better CarPlay Dongle
 
