@@ -665,16 +665,197 @@ dialog::backdrop {
   color: var(--text-tertiary);
 }
 
+/* Topbar Language Switcher (Apple Globe Pill + Frosted Dark Popover) */
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: -4px;
+  position: relative;
+}
+
+.lang-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  height: 34px;
+  padding: 0 11px 0 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  anchor-name: --lang-btn;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: transform 110ms ease-out, background-color 140ms ease, border-color 140ms ease;
+}
+
+.lang-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lang-btn:active {
+  transform: scale(0.96);
+}
+
+.lang-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.lang-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.lang-btn svg {
+  flex: none;
+  opacity: 0.86;
+}
+
+.lang-menu {
+  margin: 0;
+  padding: 4px;
+  min-width: 176px;
+  background: rgba(28, 28, 30, 0.92);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  overflow: visible;
+}
+
+@supports (position-area: block-end) {
+  .lang-menu[popover] {
+    position-anchor: --lang-btn;
+    inset: auto;
+    margin-top: 6px;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .lang-menu {
+    position: fixed;
+    inset: auto;
+    z-index: 60;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .lang-menu:not(.is-open) {
+    display: none;
+  }
+  .lang-menu.is-open {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports selector(:popover-open) {
+    .lang-menu[popover] {
+      opacity: 0;
+      translate: 0 -4px;
+      transition: opacity 150ms ease, translate 150ms ease, display 150ms ease, overlay 150ms ease;
+      transition-behavior: allow-discrete;
+    }
+    .lang-menu[popover]:popover-open {
+      opacity: 1;
+      translate: 0 0;
+      transition-duration: 120ms;
+      @starting-style {
+        opacity: 0;
+        translate: 0 -4px;
+      }
+    }
+  }
+}
+
+.lang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lang-item {
+  width: 100%;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 9px 11px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.lang-item:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.lang-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: -2px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.lang-item-meta {
+  display: flex;
+  flex-direction: column;
+}
+
+.lang-item-sub {
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+.lang-item::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  text-align: right;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lang-item[aria-checked="true"]::after {
+  content: "✓";
+  content: "✓" / "";
+}
+
 /* Accessibility & Reduced Motion/Transparency */
 @media (prefers-reduced-motion: reduce) {
-  .btn, .toast, .gh-link, .progress-fill {
+  .btn, .toast, .gh-link, .progress-fill, .lang-btn, .lang-item {
     transition: none;
   }
-  .btn:active, .gh-link:active { transform: none; }
+  .btn:active, .gh-link:active, .lang-btn:active { transform: none; }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .card, dialog, .toast {
+  .card, dialog, .toast, .lang-menu {
     background: #141416;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -690,6 +871,20 @@ dialog::backdrop {
 </head>
 <body>
 <main class="wrap">
+  <div class="topbar">
+    <button id="langBtn" class="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="langMenu" aria-label="Language" commandfor="langMenu" command="toggle-popover">
+      <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.8" stroke="currentColor" stroke-width="1.5"/>
+        <ellipse cx="10" cy="10" rx="3.6" ry="7.8" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M2.5 10h15M3.6 6.2h12.8M3.6 13.8h12.8" stroke="currentColor" stroke-width="1.35"/>
+      </svg>
+      <span id="langCode">中文</span>
+    </button>
+    <div id="langMenu" class="lang-menu" popover="auto">
+      <div id="langList" class="lang-list" focusgroup="menu nomemory" aria-labelledby="langBtn"></div>
+    </div>
+  </div>
+
   <header class="hero">
     <svg class="emblem" viewBox="0 0 24 24" aria-hidden="true">
       <defs>
@@ -710,70 +905,70 @@ dialog::backdrop {
     </div>
   </header>
 
-  <section class="section" aria-label="快捷控制">
-    <h2 class="section-label">快捷控制</h2>
+  <section class="section" data-i18n-aria="secQuick" aria-label="快捷控制">
+    <h2 class="section-label" data-i18n="secQuick">快捷控制</h2>
     <div class="card">
       <div class="action-pad">
         <button type="button" class="btn btn-primary" id="btnReturnMenu">
-          <span>回到主菜单切换页面</span>
-          <span class="sub">强制重置当前通道并重启至车机设备选单</span>
+          <span data-i18n="btnReturn">回到主菜单切换页面</span>
+          <span class="sub" data-i18n="btnReturnSub">强制重置当前通道并重启至车机设备选单</span>
         </button>
-        <button type="button" class="btn btn-secondary" id="btnReboot">仅重启盒子</button>
+        <button type="button" class="btn btn-secondary" id="btnReboot" data-i18n="btnReboot">仅重启盒子</button>
       </div>
     </div>
   </section>
 
-  <section class="section" aria-label="已保存设备">
-    <h2 class="section-label">已保存设备</h2>
+  <section class="section" data-i18n-aria="secDevices" aria-label="已保存设备">
+    <h2 class="section-label" data-i18n="secDevices">已保存设备</h2>
     <div class="card" id="devicesCard">
-      <div class="empty-state">正在读取已保存设备…</div>
+      <div class="empty-state" data-i18n="readingDevices">正在读取已保存设备…</div>
     </div>
-    <p class="card-foot">在车机主菜单中，也可长按中控旋钮 1.2 秒原地移除任意设备。</p>
+    <p class="card-foot" data-i18n="devicesFoot">在车机主菜单中，也可长按中控旋钮 1.2 秒原地移除任意设备。</p>
   </section>
 
-  <section class="section" aria-label="运行模式与自动连接">
-    <h2 class="section-label">运行模式与自动连接</h2>
+  <section class="section" data-i18n-aria="secMode" aria-label="运行模式与自动连接">
+    <h2 class="section-label" data-i18n="secMode">运行模式与自动连接</h2>
     <div class="card">
       <div class="row mode-row">
         <div class="mode-head">
           <div>
-            <div class="row-title">运行模式</div>
-            <div class="row-sub" id="modeStatusSub">正在读取当前模式…</div>
+            <div class="row-title" data-i18n="modeTitle">运行模式</div>
+            <div class="row-sub" id="modeStatusSub" data-i18n="readingMode">正在读取当前模式…</div>
           </div>
-          <button type="button" class="mode-sync-btn" id="btnRefreshMode">刷新状态</button>
+          <button type="button" class="mode-sync-btn" id="btnRefreshMode" data-i18n="btnRefresh">刷新状态</button>
         </div>
-        <div class="mode-seg" id="modeSeg" role="group" aria-label="运行模式">
-          <button type="button" class="mode-btn" data-mode="menu" aria-pressed="false">双协议选单</button>
-          <button type="button" class="mode-btn" data-mode="cp_only" aria-pressed="false">单 CarPlay</button>
-          <button type="button" class="mode-btn" data-mode="aa_only" aria-pressed="false">单 Android</button>
+        <div class="mode-seg" id="modeSeg" role="group" data-i18n-aria="modeTitle" aria-label="运行模式">
+          <button type="button" class="mode-btn" data-mode="menu" aria-pressed="false" data-i18n="segMenu">双协议选单</button>
+          <button type="button" class="mode-btn" data-mode="cp_only" aria-pressed="false" data-i18n="segCp">单 CarPlay</button>
+          <button type="button" class="mode-btn" data-mode="aa_only" aria-pressed="false" data-i18n="segAa">单 Android</button>
         </div>
       </div>
       <div class="row">
         <div>
-          <label class="row-title" for="autoConnDelay">自动连接上次设备</label>
-          <div class="row-sub">开机倒计时后自动连接最近设备</div>
+          <label class="row-title" for="autoConnDelay" data-i18n="autoConnTitle">自动连接上次设备</label>
+          <div class="row-sub" data-i18n="autoConnSub">开机倒计时后自动连接最近设备</div>
         </div>
         <span class="select-wrap">
           <select id="autoConnDelay" autocomplete="off" disabled>
-            <option value="0">关闭（手动选择）</option>
-            <option value="5">启动后 5 秒</option>
-            <option value="10">启动后 10 秒</option>
-            <option value="15">启动后 15 秒</option>
-            <option value="20">启动后 20 秒</option>
-            <option value="30">启动后 30 秒</option>
+            <option value="0" data-i18n="delayOff">关闭（手动选择）</option>
+            <option value="5" data-i18n="delay5">启动后 5 秒</option>
+            <option value="10" data-i18n="delay10">启动后 10 秒</option>
+            <option value="15" data-i18n="delay15">启动后 15 秒</option>
+            <option value="20" data-i18n="delay20">启动后 20 秒</option>
+            <option value="30" data-i18n="delay30">启动后 30 秒</option>
           </select>
           <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
       </div>
     </div>
-    <p class="card-foot" id="modeHint">双协议选单与单 CarPlay 模式下，倒计时期间任意旋转或按下旋钮都会立即取消本次自动连接。</p>
+    <p class="card-foot" id="modeHint" data-i18n="hintMenu">双协议选单与单 CarPlay 模式下，倒计时期间任意旋转或按下旋钮都会立即取消本次自动连接。</p>
   </section>
 
-  <section class="section" aria-label="连接与音频设置">
-    <h2 class="section-label">连接与音频设置</h2>
+  <section class="section" data-i18n-aria="secSettings" aria-label="连接与音频设置">
+    <h2 class="section-label" data-i18n="secSettings">连接与音频设置</h2>
     <div class="card">
       <div class="row">
-        <label class="row-title" for="audioRate">音频流模式</label>
+        <label class="row-title" for="audioRate" data-i18n="lblAudioRate">音频流模式</label>
         <span class="select-wrap">
           <select id="audioRate">
             <option value="44100">CD (44.1 kHz)</option>
@@ -783,7 +978,7 @@ dialog::backdrop {
         </span>
       </div>
       <div class="row">
-        <label class="row-title" for="audioDelay">音频延时</label>
+        <label class="row-title" for="audioDelay" data-i18n="lblAudioDelay">音频延时</label>
         <span class="select-wrap">
           <select id="audioDelay">
             <option value="400">400 ms</option>
@@ -798,7 +993,7 @@ dialog::backdrop {
         </span>
       </div>
       <div class="row">
-        <label class="row-title" for="wifiChannel">5 GHz 热点频段</label>
+        <label class="row-title" for="wifiChannel" data-i18n="lblWifiCh">5 GHz 热点频段</label>
         <span class="select-wrap">
           <select id="wifiChannel">
             <option value="36">UNII-1 · 36 (5.180 GHz)</option>
@@ -814,7 +1009,7 @@ dialog::backdrop {
         </span>
       </div>
       <div class="row">
-        <label class="row-title" for="delayTimer">启动延时</label>
+        <label class="row-title" for="delayTimer" data-i18n="lblBootDelay">启动延时</label>
         <span class="select-wrap">
           <select id="delayTimer">
             <option value="0">0 s</option>
@@ -831,31 +1026,31 @@ dialog::backdrop {
         </span>
       </div>
       <div class="row">
-        <label class="row-title" for="autoDisplay">强制显示</label>
+        <label class="row-title" for="autoDisplay" data-i18n="lblForceDisplay">强制显示</label>
         <span class="select-wrap">
           <select id="autoDisplay">
-            <option value="1">开启</option>
-            <option value="0">关闭</option>
+            <option value="1" data-i18n="optOn">开启</option>
+            <option value="0" data-i18n="optOff">关闭</option>
           </select>
           <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
       </div>
       <div class="row">
-        <label class="row-title" for="showUi">后台模式</label>
+        <label class="row-title" for="showUi" data-i18n="lblBgMode">后台模式</label>
         <span class="select-wrap">
           <select id="showUi">
-            <option value="0">开启</option>
-            <option value="1">关闭</option>
+            <option value="0" data-i18n="optOn">开启</option>
+            <option value="1" data-i18n="optOff">关闭</option>
           </select>
           <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
       </div>
       <div class="row">
-        <label class="row-title" for="carGps">同步车机 GPS</label>
+        <label class="row-title" for="carGps" data-i18n="lblCarGps">同步车机 GPS</label>
         <span class="select-wrap">
           <select id="carGps">
-            <option value="0">开启</option>
-            <option value="1">关闭</option>
+            <option value="0" data-i18n="optOn">开启</option>
+            <option value="1" data-i18n="optOff">关闭</option>
           </select>
           <svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
@@ -863,27 +1058,27 @@ dialog::backdrop {
     </div>
 
     <details class="help">
-      <summary>参数说明 ▾</summary>
+      <summary data-i18n="helpSummary">参数说明 ▾</summary>
       <div class="help-body">
-        <p><strong>音频延时</strong>：数值越小音画越同步，过低可能产生电流杂音，建议 600–1000 ms。</p>
-        <p><strong>强制显示</strong>：开启后点火自动切入盒子选单与 CarPlay 画面。</p>
-        <p><strong>后台模式</strong>：默认关闭以显示设备选单；仅在排查车机黑屏/花屏时开启。</p>
-        <p><strong>同步车机 GPS</strong>：将原车 GNSS 定位透传给手机，提高地库与高架定位精度。</p>
+        <p><strong data-i18n="lblAudioDelay">音频延时</strong><span data-i18n="helpAudioDelay">：数值越小音画越同步，过低可能产生电流杂音，建议 600–1000 ms。</span></p>
+        <p><strong data-i18n="lblForceDisplay">强制显示</strong><span data-i18n="helpForceDisplay">：开启后点火自动切入盒子选单与 CarPlay 画面。</span></p>
+        <p><strong data-i18n="lblBgMode">后台模式</strong><span data-i18n="helpBgMode">：默认关闭以显示设备选单；仅在排查车机黑屏/花屏时开启。</span></p>
+        <p><strong data-i18n="lblCarGps">同步车机 GPS</strong><span data-i18n="helpCarGps">：将原车 GNSS 定位透传给手机，提高地库与高架定位精度。</span></p>
       </div>
     </details>
   </section>
 
-  <section class="section" aria-label="系统维护">
-    <h2 class="section-label">系统维护</h2>
+  <section class="section" data-i18n-aria="secMaint" aria-label="系统维护">
+    <h2 class="section-label" data-i18n="secMaint">系统维护</h2>
     <div class="card">
       <div class="ota-box">
         <div class="ota-top">
           <div>
-            <div class="row-title">本地固件升级</div>
-            <div class="row-sub" id="otaFileHint">选择 .bin 固件包写入备用 A/B 分区</div>
+            <div class="row-title" data-i18n="otaTitle">本地固件升级</div>
+            <div class="row-sub" id="otaFileHint" data-i18n="otaSub">选择 .bin 固件包写入备用 A/B 分区</div>
           </div>
           <input type="file" id="otaFile" class="file-input" accept=".bin,application/octet-stream">
-          <button type="button" class="btn btn-mini" id="btnPickOta">选择文件</button>
+          <button type="button" class="btn btn-mini" id="btnPickOta" data-i18n="btnPickOta">选择文件</button>
         </div>
         <div class="ota-progress-wrap" id="otaProgressWrap">
           <div class="progress-track"><div class="progress-fill" id="otaFill"></div></div>
@@ -893,23 +1088,23 @@ dialog::backdrop {
 
       <button type="button" class="row row-btn" id="btnExportLogs">
         <div>
-          <div class="row-title">导出诊断日志</div>
-          <div class="row-sub">打包下载 /usr/data/log 压缩包</div>
+          <div class="row-title" data-i18n="logsTitle">导出诊断日志</div>
+          <div class="row-sub" data-i18n="logsSub">打包下载 /usr/data/log 压缩包</div>
         </div>
         <span style="color:var(--text-tertiary);font-size:0.85rem">ZIP</span>
       </button>
 
       <button type="button" class="row row-btn" id="btnSwitchP2p">
         <div>
-          <div class="row-title">切换 Wi-Fi P2P 通道</div>
-          <div class="row-sub">仅在安卓手机无法访问后台时使用</div>
+          <div class="row-title" data-i18n="p2pTitle">切换 Wi-Fi P2P 通道</div>
+          <div class="row-sub" data-i18n="p2pSub">仅在安卓手机无法访问后台时使用</div>
         </div>
       </button>
 
       <button type="button" class="row row-btn row-danger" id="btnFactoryReset">
         <div>
-          <div class="row-title">恢复出厂设置</div>
-          <div class="row-sub">重置网络与连接参数</div>
+          <div class="row-title" data-i18n="resetTitle">恢复出厂设置</div>
+          <div class="row-sub" data-i18n="resetSub">重置网络与连接参数</div>
         </div>
       </button>
     </div>
@@ -928,12 +1123,12 @@ dialog::backdrop {
 
 <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmTitle">
   <div class="dlg-body">
-    <h1 id="confirmTitle">确认操作</h1>
+    <h1 id="confirmTitle" data-i18n="dlgTitle">确认操作</h1>
     <p id="confirmDesc"></p>
   </div>
   <form method="dialog" class="dlg-actions">
-    <button value="cancel" autofocus>取消</button>
-    <button value="confirm" id="confirmOkBtn" class="confirm-danger">确认</button>
+    <button value="cancel" autofocus data-i18n="dlgCancel">取消</button>
+    <button value="confirm" id="confirmOkBtn" class="confirm-danger" data-i18n="dlgOk">确认</button>
   </form>
 </dialog>
 
@@ -944,11 +1139,569 @@ dialog::backdrop {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
+  const SSID = 'Mazda-wireless';
+  const FALLBACK_ORIGIN = 'http://192.168.18.9/';
+  const adminOrigin = () => (location.origin && location.origin !== 'null' && /^https?:\/\//i.test(location.origin))
+    ? (location.origin + '/')
+    : FALLBACK_ORIGIN;
+
+  // Extensible multi-language registry (add new languages here + in I18N)
+  const LANGS = [
+    { code: 'zh', htmlLang: 'zh-CN', short: '中文', label: '简体中文', sub: 'Chinese' },
+    { code: 'en', htmlLang: 'en',    short: 'EN',   label: 'English',  sub: 'English' }
+  ];
+
+  const I18N = {
+    zh: {
+      langBtnAria: (lbl) => `切换语言（当前：${lbl}）`,
+      readingInfo: '正在读取设备信息…',
+      online: '在线',
+      offline: '未连接到盒子',
+      secQuick: '快捷控制',
+      btnReturn: '回到主菜单切换页面',
+      btnReturnSub: '强制重置当前通道并重启至车机设备选单',
+      btnReboot: '仅重启盒子',
+      secDevices: '已保存设备',
+      readingDevices: '正在读取已保存设备…',
+      devicesFoot: '在车机主菜单中，也可长按中控旋钮 1.2 秒原地移除任意设备。',
+      devicesEmptyCp: '暂无已保存设备，车机将显示极简 CarPlay 配对卡片',
+      devicesEmptyMenu: '暂无已保存设备，车机将显示 CarPlay / Android Auto 选单',
+      devicesReadErr: '无法读取已保存设备列表',
+      btnRemove: '移除',
+      removeTitle: '移除设备？',
+      removeDesc: (n) => `将「${n}」从快速选单中移除，下次可通过车机「连接其他设备」重新添加。`,
+      removedToast: '已移除，回到主菜单后刷新生效',
+      removeFailToast: '移除失败，请重试',
+      secMode: '运行模式与自动连接',
+      modeTitle: '运行模式',
+      readingMode: '正在读取当前模式…',
+      btnRefresh: '刷新状态',
+      segMenu: '双协议选单',
+      segCp: '单 CarPlay',
+      segAa: '单 Android',
+      modeMenu: '双协议选单（默认）',
+      modeCp: '单模式 CarPlay',
+      modeAa: '单模式 Android Auto',
+      modeActive: (m) => `当前生效：${m}`,
+      modeStale: (m) => `上次同步：${m}（刷新失败，可重试）`,
+      modeSyncing: '状态同步中（仍可直接点击目标模式强制切换）',
+      modeRefreshing: '正在刷新…',
+      modeSynced: (m) => `已同步：${m}`,
+      modeRefreshFail: '刷新失败，请检查热点连接',
+      modeAlready: (m) => `当前已是「${m}」`,
+      autoConnTitle: '自动连接上次设备',
+      autoConnSub: '开机倒计时后自动连接最近设备',
+      delayOff: '关闭（手动选择）',
+      delay5: '启动后 5 秒',
+      delay10: '启动后 10 秒',
+      delay15: '启动后 15 秒',
+      delay20: '启动后 20 秒',
+      delay30: '启动后 30 秒',
+      delaySavedOff: '已关闭自动连接（下次启动生效）',
+      delaySavedSec: (s) => `已设为启动后 ${s} 秒自动连接（下次启动生效）`,
+      hintNotLoaded: '未能同步当前模式，可点击上方「刷新状态」或直接点击目标模式按钮强制切换。',
+      hintAa: (orig) => `当前为单模式 Android Auto：车机不再显示设备选单界面；如需切回，请连接热点 ${SSID}（默认密码 88888888）访问 ${orig}。`,
+      hintCp: '当前为单模式 CarPlay：复用已保存的 Apple 设备列表并隐藏 Android 设备。',
+      hintMenu: '双协议选单与单 CarPlay 模式下，倒计时期间任意旋转或按下旋钮都会立即取消本次自动连接。',
+      switchTitle: '切换运行模式并重启？',
+      switchDesc: (m) => `将切换为「${m}」并自动重启盒子生效（约 15 秒）。`,
+      switchOk: '切换并重启',
+      switchAaTitle: '切换为单模式 Android Auto？',
+      switchAaDesc: (orig) => `切换并重启后，车机将直接进入原生 Android Auto 模式，不再显示设备选单界面。如需切回双协议选单或 CarPlay，请连接盒子热点 ${SSID}（默认密码 88888888）打开 ${orig} 切回（若无线 AA 运行中手机无法访问后台，可先断开 AA 或用另一台设备/充电口供电后连热点访问）。`,
+      switchAaOk: '确认切换并重启',
+      switchCpTitle: '切换为单模式 CarPlay？',
+      switchCpDesc: '切换并重启后，车机仅展示已保存的 Apple 设备列表并严格屏蔽 Android Auto（无已存 iPhone 时显示极简 CarPlay 卡片）；可随时在本网页后台切回双协议模式。',
+      modeSavedReboot: '模式已保存，正在重启生效…',
+      switchingMode: '正在切换模式',
+      switchFail: '切换失败，请检查热点连接',
+      reconnecting: '正在重新连接…',
+      waitLabel: (l, s) => `${l}（约 ${s}s）`,
+      rebootDoneMode: (m) => `盒子已重启，当前为「${m}」`,
+      rejoinHint: `请重新连接 ${SSID} 热点后刷新`,
+      returningToast: '正在重置并切回双协议主菜单…',
+      returningLbl: '正在返回主菜单',
+      returnedDone: '盒子已重启并进入双协议主菜单',
+      returnConfirmTitle: '切回双协议主菜单？',
+      returnConfirmDesc: '当前处于单模式，此操作会将运行模式恢复为「双模式选单」并重启盒子（约 15 秒）。',
+      returnConfirmOk: '确认切回并重启',
+      rebootingToast: '正在重启盒子…',
+      rebootingLbl: '正在重启',
+      rebootDone: '盒子已完成重启',
+      secSettings: '连接与音频设置',
+      lblAudioRate: '音频流模式',
+      lblAudioDelay: '音频延时',
+      lblWifiCh: '5 GHz 热点频段',
+      lblBootDelay: '启动延时',
+      lblForceDisplay: '强制显示',
+      lblBgMode: '后台模式',
+      lblCarGps: '同步车机 GPS',
+      optOn: '开启',
+      optOff: '关闭',
+      helpSummary: '参数说明 ▾',
+      helpAudioDelay: '：数值越小音画越同步，过低可能产生电流杂音，建议 600–1000 ms。',
+      helpForceDisplay: '：开启后点火自动切入盒子选单与 CarPlay 画面。',
+      helpBgMode: '：默认关闭以显示设备选单；仅在排查车机黑屏/花屏时开启。',
+      helpCarGps: '：将原车 GNSS 定位透传给手机，提高地库与高架定位精度。',
+      savedSettings: '设置已保存',
+      saveFailNet: '保存失败，请检查热点连接',
+      saveFail: '保存失败',
+      savedAudioRate: '音频流模式已保存',
+      savedAudioDelay: '音频延时已保存',
+      savedForceDisplay: '强制显示设置已保存',
+      secMaint: '系统维护',
+      otaTitle: '本地固件升级',
+      otaSub: '选择 .bin 固件包写入备用 A/B 分区',
+      btnPickOta: '选择文件',
+      otaPrep: '准备中…',
+      logsTitle: '导出诊断日志',
+      logsSub: '打包下载 /usr/data/log 压缩包',
+      logsToast: '正在打包下载日志…',
+      p2pTitle: '切换 Wi-Fi P2P 通道',
+      p2pSub: '仅在安卓手机无法访问后台时使用',
+      p2pDone: '已切换 P2P 通道',
+      p2pSent: '已发送切换指令',
+      resetTitle: '恢复出厂设置',
+      resetSub: '重置网络与连接参数',
+      resetConfirmTitle: '恢复出厂设置？',
+      resetConfirmDesc: '将重置 Wi-Fi 频段与延时等系统配置，完成后盒子可能断开当前连接。',
+      resetConfirmOk: '恢复出厂',
+      resetDone: '已恢复出厂设置',
+      resetSent: '已发送重置指令',
+      dlgTitle: '确认操作',
+      dlgCancel: '取消',
+      dlgOk: '确认',
+      errReadFile: '浏览器无法读取所选文件',
+      errEmptyFile: '所选文件大小为 0 字节，请确认文件已下载到本地',
+      otaConfirmTitle: '刷入本地固件？',
+      otaConfirmDesc: (n, mb) => `将「${n}」（${mb} MB）写入备用 A/B 分区并自动重启。刷写期间请勿断电。`,
+      otaConfirmOk: '开始刷写',
+      errTooSmall: (got, decl) => `文件过小（读取 ${got} / 声明 ${decl} 字节），请确认是完整 .bin 固件`,
+      errBadHeader: '固件头校验失败：非本设备（AX1800）格式',
+      errBadPartOrder: '固件分区顺序或大小字段异常',
+      errLenMismatch: (exp, got) => `固件长度不匹配（头部声明 ${exp}，实际 ${got} 字节）`,
+      errRootfsLimit: 'Rootfs 分区超过 16 MiB 硬件上限',
+      errBadSquashfs: 'Rootfs 分区不是有效的 SquashFS (hsqs) 镜像',
+      errBadPacketMd5: '固件主体 MD5 与头部声明不一致，文件可能已损坏',
+      otaVerifying: '正在校验固件头与 MD5…',
+      errChunkFail: (i, tot) => `分块 ${i}/${tot} 上传失败`,
+      otaUploading: (pct, i, tot) => `正在上传 ${pct}%（${i}/${tot}）`,
+      errDeviceMd5: '设备端 MD5 校验未通过',
+      otaDeploying: '上传完成，正在写入 Flash 分区（约 20 秒，请勿断电）…',
+      errDeployFail: (s) => '写入 Flash 失败：' + s,
+      otaFlashed: '刷写成功，正在重启至新固件…',
+      otaDoneToast: '固件升级完成，正在重启',
+      otaStartingNew: '正在启动新固件',
+      otaAborted: (m) => '升级中止：' + m,
+      otaUnknownErr: '未知错误',
+      otaFailToast: '固件校验或上传失败'
+    },
+    en: {
+      langBtnAria: (lbl) => `Language (current: ${lbl})`,
+      readingInfo: 'Reading device info…',
+      online: 'Online',
+      offline: 'Not connected to dongle',
+      secQuick: 'Quick Controls',
+      btnReturn: 'Return to Main Menu',
+      btnReturnSub: 'Reset current channel and restart into the on-car device menu',
+      btnReboot: 'Restart Dongle Only',
+      secDevices: 'Saved Devices',
+      readingDevices: 'Reading saved devices…',
+      devicesFoot: 'On the car screen, hold the Commander knob for 1.2 s to remove any device in place.',
+      devicesEmptyCp: 'No saved devices yet; the car screen will show a minimal CarPlay pairing card',
+      devicesEmptyMenu: 'No saved devices yet; the car screen will show the CarPlay / Android Auto menu',
+      devicesReadErr: 'Could not read saved devices',
+      btnRemove: 'Remove',
+      removeTitle: 'Remove device?',
+      removeDesc: (n) => `Remove "${n}" from the quick menu. You can re-add it later via "Connect Other Device" on the car screen.`,
+      removedToast: 'Removed; refreshes when returning to main menu',
+      removeFailToast: 'Remove failed, please retry',
+      secMode: 'Operating Mode & Auto-Connect',
+      modeTitle: 'Operating Mode',
+      readingMode: 'Reading current mode…',
+      btnRefresh: 'Refresh',
+      segMenu: 'Dual Menu',
+      segCp: 'CarPlay Only',
+      segAa: 'AA Only',
+      modeMenu: 'Dual-Protocol Menu (Default)',
+      modeCp: 'Single-Mode CarPlay',
+      modeAa: 'Single-Mode Android Auto',
+      modeActive: (m) => `Active: ${m}`,
+      modeStale: (m) => `Last synced: ${m} (refresh failed, retry)`,
+      modeSyncing: 'Syncing status (you can still tap a target mode directly)',
+      modeRefreshing: 'Refreshing…',
+      modeSynced: (m) => `Synced: ${m}`,
+      modeRefreshFail: 'Refresh failed, check hotspot connection',
+      modeAlready: (m) => `Already in "${m}"`,
+      autoConnTitle: 'Auto-Connect Last Device',
+      autoConnSub: 'Auto-connect recent device after boot countdown',
+      delayOff: 'Off (Choose manually)',
+      delay5: '5 s after boot',
+      delay10: '10 s after boot',
+      delay15: '15 s after boot',
+      delay20: '20 s after boot',
+      delay30: '30 s after boot',
+      delaySavedOff: 'Auto-connect disabled (takes effect next boot)',
+      delaySavedSec: (s) => `Auto-connect set to ${s} s after boot (next boot)`,
+      hintNotLoaded: 'Could not sync current mode. Tap "Refresh" above or select a target mode directly.',
+      hintAa: (orig) => `Android Auto only: the device menu is hidden. To switch back, join hotspot ${SSID} (default password 88888888) and open ${orig}.`,
+      hintCp: 'Single-mode CarPlay: reuses saved Apple devices and hides Android devices.',
+      hintMenu: 'In dual-protocol menu and CarPlay-only modes, rotating or pressing the knob during the countdown cancels auto-connect immediately.',
+      switchTitle: 'Switch mode and restart?',
+      switchDesc: (m) => `Switch to "${m}" and restart the dongle to apply (about 15 s).`,
+      switchOk: 'Switch & Restart',
+      switchAaTitle: 'Switch to Android Auto only?',
+      switchAaDesc: (orig) => `After restarting, the car boots straight into native Android Auto without showing the device menu. To switch back, join hotspot ${SSID} (default password 88888888) and open ${orig} (if the phone cannot reach this page while wireless AA is active, disconnect AA first or use another device).`,
+      switchAaOk: 'Switch & Restart',
+      switchCpTitle: 'Switch to CarPlay only?',
+      switchCpDesc: 'After restarting, only saved Apple devices are shown and Android Auto is blocked (shows a minimal CarPlay card when 0 iPhones are saved). You can switch back anytime from this console.',
+      modeSavedReboot: 'Mode saved, restarting to apply…',
+      switchingMode: 'Switching mode',
+      switchFail: 'Switch failed, check hotspot connection',
+      reconnecting: 'Reconnecting…',
+      waitLabel: (l, s) => `${l} (~${s}s)`,
+      rebootDoneMode: (m) => `Dongle restarted (${m})`,
+      rejoinHint: `Rejoin ${SSID} hotspot and refresh`,
+      returningToast: 'Resetting to dual-protocol main menu…',
+      returningLbl: 'Returning to menu',
+      returnedDone: 'Dongle restarted into dual-protocol menu',
+      returnConfirmTitle: 'Return to dual-protocol menu?',
+      returnConfirmDesc: 'Currently in a single mode. This restores "Dual-Protocol Menu" and restarts the dongle (about 15 s).',
+      returnConfirmOk: 'Switch Back & Restart',
+      rebootingToast: 'Restarting dongle…',
+      rebootingLbl: 'Restarting',
+      rebootDone: 'Dongle restarted',
+      secSettings: 'Connection & Audio Settings',
+      lblAudioRate: 'Audio Stream Mode',
+      lblAudioDelay: 'Audio Delay',
+      lblWifiCh: '5 GHz Hotspot Channel',
+      lblBootDelay: 'Startup Delay',
+      lblForceDisplay: 'Force Display',
+      lblBgMode: 'Background Mode',
+      lblCarGps: 'Share Car GPS',
+      optOn: 'On',
+      optOff: 'Off',
+      helpSummary: 'Parameter Notes ▾',
+      helpAudioDelay: ': lower values tighten A/V sync, but too low may cause crackling. 600–1000 ms recommended.',
+      helpForceDisplay: ': automatically switches the head unit to the dongle menu / CarPlay at ignition.',
+      helpBgMode: ': keep off to display the device menu; turn on only when troubleshooting display issues.',
+      helpCarGps: ': forwards the car\'s GNSS position to your phone for better accuracy in garages and tunnels.',
+      savedSettings: 'Settings saved',
+      saveFailNet: 'Save failed, check hotspot connection',
+      saveFail: 'Save failed',
+      savedAudioRate: 'Audio stream mode saved',
+      savedAudioDelay: 'Audio delay saved',
+      savedForceDisplay: 'Force display saved',
+      secMaint: 'System Maintenance',
+      otaTitle: 'Local Firmware Update',
+      otaSub: 'Select a .bin package to flash into the inactive A/B partition',
+      btnPickOta: 'Choose File',
+      otaPrep: 'Preparing…',
+      logsTitle: 'Export Diagnostic Logs',
+      logsSub: 'Download /usr/data/log archive',
+      logsToast: 'Packaging logs for download…',
+      p2pTitle: 'Switch Wi-Fi P2P Channel',
+      p2pSub: 'Use only if an Android phone cannot reach this page',
+      p2pDone: 'P2P channel switched',
+      p2pSent: 'Switch command sent',
+      resetTitle: 'Factory Reset',
+      resetSub: 'Reset network and connection parameters',
+      resetConfirmTitle: 'Factory reset?',
+      resetConfirmDesc: 'Resets Wi-Fi channel, delay, and system settings. The dongle may drop the current connection.',
+      resetConfirmOk: 'Reset',
+      resetDone: 'Factory reset complete',
+      resetSent: 'Reset command sent',
+      dlgTitle: 'Confirm',
+      dlgCancel: 'Cancel',
+      dlgOk: 'Confirm',
+      errReadFile: 'Browser could not read the selected file',
+      errEmptyFile: 'Selected file is 0 bytes; ensure it has downloaded locally',
+      otaConfirmTitle: 'Flash local firmware?',
+      otaConfirmDesc: (n, mb) => `Flash "${n}" (${mb} MB) to the inactive A/B partition and restart automatically. Do not cut power while flashing.`,
+      otaConfirmOk: 'Start Flashing',
+      errTooSmall: (got, decl) => `File too small (read ${got} / declared ${decl} bytes). Ensure it is a complete .bin firmware`,
+      errBadHeader: 'Header check failed: not an AX1800 firmware image',
+      errBadPartOrder: 'Invalid firmware partition order or size fields',
+      errLenMismatch: (exp, got) => `Firmware size mismatch (header ${exp}, actual ${got} bytes)`,
+      errRootfsLimit: 'Rootfs partition exceeds 16 MiB hardware limit',
+      errBadSquashfs: 'Rootfs partition is not a valid SquashFS (hsqs) image',
+      errBadPacketMd5: 'Firmware payload MD5 mismatch — file may be corrupted',
+      otaVerifying: 'Verifying firmware header & MD5…',
+      errChunkFail: (i, tot) => `Chunk ${i}/${tot} upload failed`,
+      otaUploading: (pct, i, tot) => `Uploading ${pct}% (${i}/${tot})`,
+      errDeviceMd5: 'Device-side MD5 verification failed',
+      otaDeploying: 'Upload complete, flashing partition (~20 s, do not cut power)…',
+      errDeployFail: (s) => 'Flash failed: ' + s,
+      otaFlashed: 'Flashed. Restarting into new firmware…',
+      otaDoneToast: 'Firmware updated, restarting',
+      otaStartingNew: 'Starting new firmware',
+      otaAborted: (m) => 'Update aborted: ' + m,
+      otaUnknownErr: 'unknown error',
+      otaFailToast: 'Firmware verification or upload failed'
+    }
+  };
+
+  function detectLang() {
+    try {
+      const saved = localStorage.getItem('bcd_lang');
+      if (saved && Object.prototype.hasOwnProperty.call(I18N, saved)) return saved;
+    } catch {}
+    const nav = (navigator.language || 'zh').toLowerCase();
+    for (const l of LANGS) {
+      if (nav === l.code || nav.startsWith(l.code + '-')) return l.code;
+    }
+    return 'en';
+  }
+
+  let curLang = detectLang();
+  const tr = (key, ...args) => {
+    const dict = I18N[curLang] || I18N.zh;
+    const v = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : I18N.zh[key];
+    return typeof v === 'function' ? v(...args) : v;
+  };
+  const modeLabel = (m) => m === 'menu' ? tr('modeMenu') : (m === 'cp_only' ? tr('modeCp') : (m === 'aa_only' ? tr('modeAa') : m));
+
   let toastTimer = null;
   let pendingConfirmAction = null;
   let pendingCancelAction = null;
   let curOpMode = 'menu';
   let curAutoConnDelay = '0';
+  let versionState = { kind: 'loading' };
+  let otaState = { key: 'otaPrep', args: [] };
+  let lastDevicesRaw = null;
+  let devicesLoadError = false;
+
+  function renderVersionLabel() {
+    const el = $('versionLabel');
+    if (versionState.kind === 'loading') el.textContent = tr('readingInfo');
+    else if (versionState.kind === 'online') el.textContent = versionState.version || tr('online');
+    else if (versionState.kind === 'offline') el.textContent = tr('offline');
+    else if (versionState.kind === 'wait') el.textContent = tr('waitLabel', tr(versionState.labelKey), versionState.sec);
+    else if (versionState.kind === 'reconnecting') el.textContent = tr('reconnecting');
+    else if (versionState.kind === 'rejoin') el.textContent = tr('rejoinHint');
+  }
+
+  function setOtaStatus(key, ...args) {
+    otaState = { key, args };
+    renderOtaStatus();
+  }
+
+  function otaErr(key, ...args) {
+    const err = new Error(tr(key, ...args));
+    err.i18nKey = key;
+    err.i18nArgs = args;
+    return err;
+  }
+
+  function renderOtaStatus() {
+    const el = $('otaStatus');
+    if (!el || !otaState) return;
+    if (otaState.key === 'otaAborted') {
+      const reason = otaState.args[0];
+      const text = reason && typeof reason === 'object' && reason.i18nKey
+        ? tr(reason.i18nKey, ...(reason.i18nArgs || []))
+        : (reason || tr('otaUnknownErr'));
+      el.textContent = tr('otaAborted', text);
+    } else {
+      el.textContent = tr(otaState.key, ...otaState.args);
+    }
+  }
+
+  // Apple-style Language Popover (native popover + anchor positioning with graceful fallbacks)
+  const langBtn = $('langBtn');
+  const langMenu = $('langMenu');
+  const langList = $('langList');
+  const hasPopover = 'popover' in HTMLElement.prototype;
+  const hasInvoker = 'commandForElement' in HTMLButtonElement.prototype;
+  const hasAnchor = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('position-area: block-end');
+  let enterLangMenuOnOpen = false;
+  let langPointerOpen = false;
+
+  if (!hasPopover) langMenu.removeAttribute('popover');
+  if (!hasInvoker) {
+    langBtn.removeAttribute('commandfor');
+    langBtn.removeAttribute('command');
+    if (hasPopover) langBtn.setAttribute('popovertarget', 'langMenu');
+  }
+
+  function isLangMenuOpen() {
+    return hasPopover ? langMenu.matches(':popover-open') : langMenu.classList.contains('is-open');
+  }
+
+  function positionLangMenuFallback() {
+    if (hasAnchor && hasPopover) return;
+    const r = langBtn.getBoundingClientRect();
+    const mw = langMenu.offsetWidth || 176;
+    const left = Math.max(12, Math.min(window.innerWidth - mw - 12, r.right - mw));
+    const top = Math.min(window.innerHeight - 120, r.bottom + 6);
+    langMenu.style.left = left + 'px';
+    langMenu.style.top = top + 'px';
+  }
+
+  function openLangMenu(enterFocus) {
+    enterLangMenuOnOpen = !!enterFocus;
+    if (hasPopover) {
+      if (!isLangMenuOpen()) {
+        try { langMenu.showPopover({ source: langBtn }); } catch { langMenu.showPopover(); }
+      }
+    } else {
+      langMenu.classList.add('is-open');
+      langBtn.setAttribute('aria-expanded', 'true');
+      positionLangMenuFallback();
+      if (enterFocus) {
+        const active = langList.querySelector('[aria-checked="true"]') || langList.querySelector('button');
+        if (active) active.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function closeLangMenu(restoreFocus) {
+    if (hasPopover) {
+      if (isLangMenuOpen()) langMenu.hidePopover();
+    } else if (isLangMenuOpen()) {
+      langMenu.classList.remove('is-open');
+      langBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (restoreFocus) langBtn.focus({ preventScroll: true });
+  }
+
+  function renderLangItems() {
+    langList.textContent = '';
+    for (const item of LANGS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lang-item';
+      btn.setAttribute('role', 'menuitemradio');
+      btn.setAttribute('aria-checked', item.code === curLang ? 'true' : 'false');
+      btn.dataset.lang = item.code;
+      const meta = document.createElement('span');
+      meta.className = 'lang-item-meta';
+      const lbl = document.createElement('span');
+      lbl.textContent = item.label;
+      const sub = document.createElement('span');
+      sub.className = 'lang-item-sub';
+      sub.textContent = item.sub;
+      meta.append(lbl, sub);
+      btn.append(meta);
+      btn.addEventListener('click', () => {
+        setLanguage(item.code, true);
+        closeLangMenu(!hasPopover);
+      });
+      langList.appendChild(btn);
+    }
+  }
+
+  langBtn.addEventListener('pointerdown', () => { langPointerOpen = true; });
+  langBtn.addEventListener('pointercancel', () => { langPointerOpen = false; });
+  if (!hasPopover) {
+    langBtn.addEventListener('click', () => {
+      if (isLangMenuOpen()) closeLangMenu(false);
+      else openLangMenu(!langPointerOpen);
+      langPointerOpen = false;
+    });
+  }
+  langBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      langPointerOpen = false;
+      if (isLangMenuOpen()) {
+        const first = langList.querySelector('button');
+        if (first) first.focus({ preventScroll: true });
+      } else {
+        openLangMenu(true);
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      langPointerOpen = false;
+      enterLangMenuOnOpen = true;
+    }
+  });
+
+  if (hasPopover) {
+    langMenu.addEventListener('toggle', (e) => {
+      const open = e.newState === 'open';
+      langBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        positionLangMenuFallback();
+        if (enterLangMenuOnOpen && !langPointerOpen) {
+          const active = langList.querySelector('[aria-checked="true"]') || langList.querySelector('button');
+          if (active) active.focus({ preventScroll: true });
+        }
+      }
+      enterLangMenuOnOpen = false;
+      langPointerOpen = false;
+    });
+  } else {
+    document.addEventListener('pointerdown', (e) => {
+      if (isLangMenuOpen() && !langMenu.contains(e.target) && !langBtn.contains(e.target)) {
+        closeLangMenu(false);
+      }
+    });
+  }
+
+  langList.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeLangMenu(true);
+    } else if (e.key === 'Tab') {
+      closeLangMenu(false);
+    }
+  });
+
+  if (!('focusGroup' in HTMLElement.prototype)) {
+    langList.setAttribute('role', 'menu');
+    langList.addEventListener('keydown', (e) => {
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      const items = [...langList.querySelectorAll('button')];
+      const idx = items.indexOf(document.activeElement);
+      if (idx < 0 || items.length === 0) return;
+      const next = e.key === 'Home' ? 0 : (e.key === 'End' ? items.length - 1 : (idx + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length);
+      e.preventDefault();
+      items[next].focus({ preventScroll: true });
+    });
+  }
+
+  window.addEventListener('resize', () => { if (isLangMenuOpen()) positionLangMenuFallback(); });
+  window.addEventListener('scroll', () => { if (isLangMenuOpen()) positionLangMenuFallback(); }, { passive: true });
+
+  function applyStaticI18n() {
+    const meta = LANGS.find((l) => l.code === curLang) || LANGS[0];
+    document.documentElement.lang = meta.htmlLang;
+    $('langCode').textContent = meta.short;
+    langBtn.setAttribute('aria-label', tr('langBtnAria', meta.label));
+    for (const btn of langList.querySelectorAll('.lang-item')) {
+      btn.setAttribute('aria-checked', btn.dataset.lang === curLang ? 'true' : 'false');
+    }
+    for (const el of document.querySelectorAll('[data-i18n]')) {
+      const k = el.dataset.i18n;
+      if (Object.prototype.hasOwnProperty.call(I18N.zh, k)) el.textContent = tr(k);
+    }
+    for (const el of document.querySelectorAll('[data-i18n-aria]')) {
+      const k = el.dataset.i18nAria;
+      if (Object.prototype.hasOwnProperty.call(I18N.zh, k)) el.setAttribute('aria-label', tr(k));
+    }
+    renderVersionLabel();
+    renderOtaStatus();
+    if (lastDevicesRaw !== null) {
+      renderDevices(lastDevicesRaw);
+    } else if (devicesLoadError) {
+      const card = $('devicesCard');
+      card.textContent = '';
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = tr('devicesReadErr');
+      card.appendChild(empty);
+    }
+    syncModeButtons();
+    updateModeHint(curOpMode);
+  }
+
+  function setLanguage(code, persist) {
+    if (!I18N[code]) return;
+    curLang = code;
+    if (persist) {
+      try { localStorage.setItem('bcd_lang', code); } catch {}
+    }
+    applyStaticI18n();
+  }
 
   function showToast(msg, duration = 2200) {
     const el = $('toast');
@@ -983,7 +1736,7 @@ dialog::backdrop {
     else if (typeof cancelFn === 'function') cancelFn();
   });
 
-  function openConfirm({ title, desc, okText = '确认', danger = true, onConfirm, onCancel }) {
+  function openConfirm({ title, desc, okText = tr('dlgOk'), danger = true, onConfirm, onCancel }) {
     $('confirmTitle').textContent = title;
     $('confirmDesc').textContent = desc;
     const okBtn = $('confirmOkBtn');
@@ -1023,8 +1776,9 @@ dialog::backdrop {
       const res = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const kv = parseKV(await res.text());
+      versionState = { kind: 'online', version: kv.system_version || '' };
       $('statusDot').classList.remove('offline');
-      $('versionLabel').textContent = kv.system_version || '在线';
+      renderVersionLabel();
       const car = [kv.get_manufacturer, kv.get_model].filter(Boolean).join(' ').trim();
       if (car) {
         $('carLabel').textContent = car;
@@ -1039,8 +1793,9 @@ dialog::backdrop {
       setSelectIfValid('audioDelay', kv.audioLatency);
       setSelectIfValid('autoDisplay', kv.autoDisplay);
     } catch {
+      versionState = { kind: 'offline' };
       $('statusDot').classList.add('offline');
-      $('versionLabel').textContent = '未连接到盒子';
+      renderVersionLabel();
     }
   }
 
@@ -1049,6 +1804,8 @@ dialog::backdrop {
   }
 
   function renderDevices(rawText) {
+    lastDevicesRaw = rawText;
+    devicesLoadError = false;
     const card = $('devicesCard');
     const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const items = [];
@@ -1065,8 +1822,8 @@ dialog::backdrop {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
       empty.textContent = (modeConfigLoaded && curOpMode === 'cp_only')
-        ? '暂无已保存设备，车机将显示极简 CarPlay 配对卡片'
-        : '暂无已保存设备，车机将显示 CarPlay / Android Auto 选单';
+        ? tr('devicesEmptyCp')
+        : tr('devicesEmptyMenu');
       card.appendChild(empty);
       return;
     }
@@ -1096,12 +1853,12 @@ dialog::backdrop {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'btn btn-danger-ghost';
-      delBtn.textContent = '移除';
+      delBtn.textContent = tr('btnRemove');
       delBtn.addEventListener('click', () => {
         openConfirm({
-          title: '移除设备？',
-          desc: `将「${item.name}」从快速选单中移除，下次可通过车机「连接其他设备」重新添加。`,
-          okText: '移除',
+          title: tr('removeTitle'),
+          desc: tr('removeDesc', item.name),
+          okText: tr('btnRemove'),
           danger: true,
           onConfirm: async () => {
             try {
@@ -1111,9 +1868,9 @@ dialog::backdrop {
               });
               if (!r.ok) throw new Error();
               renderDevices(await r.text());
-              showToast('已移除，回到主菜单后刷新生效');
+              showToast(tr('removedToast'));
             } catch {
-              showToast('移除失败，请重试');
+              showToast(tr('removeFailToast'));
             }
           }
         });
@@ -1130,26 +1887,25 @@ dialog::backdrop {
       if (!res.ok) throw new Error();
       renderDevices(await res.text());
     } catch {
+      lastDevicesRaw = null;
+      devicesLoadError = true;
       const card = $('devicesCard');
       card.textContent = '';
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = '无法读取已保存设备列表';
+      empty.textContent = tr('devicesReadErr');
       card.appendChild(empty);
     }
   }
 
   let modeConfigLoaded = false;
   let modeConfigStale = false;
+  let modeLoadState = 'loading'; // 'loading' | 'loaded' | 'failed'
   let modeRetryTimer = null;
   let modeReqSeq = 0; /* M4 fix: invalidate stale in-flight GETs across POSTs/refreshes */
   let reconnectTimer = null;
   let reconnectInFlight = false; /* L2 fix: prevent overlapping waitReconnect polls */
-  const MODE_LABELS = {
-    menu: '双协议选单（默认）',
-    cp_only: '单模式 CarPlay',
-    aa_only: '单模式 Android Auto'
-  };
+  const VALID_MODES = { menu: 1, cp_only: 1, aa_only: 1 };
 
   function setModeControlsBusy(busy) {
     for (const b of document.querySelectorAll('#modeSeg .mode-btn')) {
@@ -1170,10 +1926,12 @@ dialog::backdrop {
     if (sub) {
       if (modeConfigLoaded) {
         sub.textContent = modeConfigStale
-          ? `上次同步：${MODE_LABELS[curOpMode] || curOpMode}（刷新失败，可重试）`
-          : `当前生效：${MODE_LABELS[curOpMode] || curOpMode}`;
+          ? tr('modeStale', modeLabel(curOpMode))
+          : tr('modeActive', modeLabel(curOpMode));
+      } else if (modeLoadState === 'loading') {
+        sub.textContent = tr('readingMode');
       } else {
-        sub.textContent = '状态同步中（仍可直接点击目标模式强制切换）';
+        sub.textContent = tr('modeSyncing');
       }
     }
   }
@@ -1181,20 +1939,20 @@ dialog::backdrop {
   function updateModeHint(mode) {
     const el = $('modeHint');
     if (!modeConfigLoaded) {
-      el.textContent = '未能同步当前模式，可点击上方「刷新状态」或直接点击目标模式按钮强制切换。';
+      el.textContent = modeLoadState === 'failed' ? tr('hintNotLoaded') : tr('hintMenu');
       return;
     }
     if (mode === 'aa_only') {
-      el.textContent = '当前为单模式 Android Auto：车机不再显示设备选单界面；如需切回，请连接热点 Mazda-wireless（默认密码 88888888）访问 http://192.168.18.9/。';
+      el.textContent = tr('hintAa', adminOrigin());
     } else if (mode === 'cp_only') {
-      el.textContent = '当前为单模式 CarPlay：复用已保存的 Apple 设备列表并隐藏 Android 设备。';
+      el.textContent = tr('hintCp');
     } else {
-      el.textContent = '双协议选单与单 CarPlay 模式下，倒计时期间任意旋转或按下旋钮都会立即取消本次自动连接。';
+      el.textContent = tr('hintMenu');
     }
   }
 
   function applyModeData(data) {
-    if (data && typeof data.mode === 'string' && MODE_LABELS[data.mode]) {
+    if (data && typeof data.mode === 'string' && VALID_MODES[data.mode]) {
       curOpMode = data.mode;
     }
     if (data && data.autoconn_delay !== undefined) {
@@ -1203,6 +1961,7 @@ dialog::backdrop {
     }
     modeConfigLoaded = true;
     modeConfigStale = false;
+    modeLoadState = 'loaded';
     $('autoConnDelay').disabled = false;
     syncModeButtons();
     updateModeHint(curOpMode);
@@ -1234,6 +1993,7 @@ dialog::backdrop {
         if (modeConfigLoaded) {
           modeConfigStale = true;
         } else {
+          modeLoadState = 'failed';
           $('autoConnDelay').disabled = true;
         }
         syncModeButtons();
@@ -1244,23 +2004,23 @@ dialog::backdrop {
   }
 
   function requestSwitchMode(nextMode) {
-    if (!MODE_LABELS[nextMode]) return;
+    if (!VALID_MODES[nextMode]) return;
     if (modeConfigLoaded && !modeConfigStale && nextMode === curOpMode) {
-      showToast(`当前已是「${MODE_LABELS[nextMode]}」`);
+      showToast(tr('modeAlready', modeLabel(nextMode)));
       return;
     }
-    let title = '切换运行模式并重启？';
-    let desc = `将切换为「${MODE_LABELS[nextMode]}」并自动重启盒子生效（约 15 秒）。`;
-    let okText = '切换并重启';
+    let title = tr('switchTitle');
+    let desc = tr('switchDesc', modeLabel(nextMode));
+    let okText = tr('switchOk');
     let danger = false;
     if (nextMode === 'aa_only') {
-      title = '切换为单模式 Android Auto？';
-      desc = '切换并重启后，车机将直接进入原生 Android Auto 模式，不再显示设备选单界面。如需切回双协议选单或 CarPlay，请连接盒子热点 Mazda-wireless（默认密码 88888888）打开 http://192.168.18.9/ 切回（若无线 AA 运行中手机无法访问后台，可先断开 AA 或用另一台设备/充电口供电后连热点访问）。';
-      okText = '确认切换并重启';
+      title = tr('switchAaTitle');
+      desc = tr('switchAaDesc', adminOrigin());
+      okText = tr('switchAaOk');
       danger = true;
     } else if (nextMode === 'cp_only') {
-      title = '切换为单模式 CarPlay？';
-      desc = '切换并重启后，车机仅展示已保存的 Apple 设备列表并严格屏蔽 Android Auto（无已存 iPhone 时显示极简 CarPlay 卡片）；可随时在本网页后台切回双协议模式。';
+      title = tr('switchCpTitle');
+      desc = tr('switchCpDesc');
     }
     openConfirm({
       title,
@@ -1282,10 +2042,10 @@ dialog::backdrop {
           $('btnReturnMenu').disabled = true;
           $('btnReboot').disabled = true;
           setModeControlsBusy(true);
-          showToast('模式已保存，正在重启生效…', 3500);
-          waitReconnect('正在切换模式', null);
+          showToast(tr('modeSavedReboot'), 3500);
+          waitReconnect('switchingMode', null);
         } catch {
-          showToast('切换失败，请检查热点连接');
+          showToast(tr('switchFail'));
         }
       }
     });
@@ -1295,9 +2055,9 @@ dialog::backdrop {
     btn.addEventListener('click', () => requestSwitchMode(btn.dataset.mode));
   }
   $('btnRefreshMode').addEventListener('click', async () => {
-    $('modeStatusSub').textContent = '正在刷新…';
+    $('modeStatusSub').textContent = tr('modeRefreshing');
     const ok = await loadModeConfig(0);
-    showToast(ok ? `已同步：${MODE_LABELS[curOpMode]}` : '刷新失败，请检查热点连接');
+    showToast(ok ? tr('modeSynced', modeLabel(curOpMode)) : tr('modeRefreshFail'));
   });
 
   $('autoConnDelay').addEventListener('change', async () => {
@@ -1310,15 +2070,15 @@ dialog::backdrop {
       const r = await fetch(url, { method: 'POST', cache: 'no-store' });
       if (!r.ok) throw new Error();
       curAutoConnDelay = nextDelay;
-      showToast(nextDelay === '0' ? '已关闭自动连接（下次启动生效）' : `已设为启动后 ${nextDelay} 秒自动连接（下次启动生效）`);
+      showToast(nextDelay === '0' ? tr('delaySavedOff') : tr('delaySavedSec', nextDelay));
     } catch {
       $('autoConnDelay').value = prevDelay;
-      showToast('保存失败，请检查热点连接');
+      showToast(tr('saveFailNet'));
     }
   });
 
   // Quick control: Return to main menu & Reboot
-  function waitReconnect(label, doneToast) {
+  function waitReconnect(labelKey, doneToastKey) {
     if (reconnectTimer) {
       clearInterval(reconnectTimer);
       reconnectTimer = null;
@@ -1327,14 +2087,16 @@ dialog::backdrop {
     setModeControlsBusy(true);
     let sec = 18;
     $('statusDot').classList.add('offline');
-    $('versionLabel').textContent = `${label}（约 ${sec}s）`;
+    versionState = { kind: 'wait', labelKey, sec };
+    renderVersionLabel();
     reconnectTimer = setInterval(async () => {
       sec--;
       if (sec > 0) {
-        $('versionLabel').textContent = `${label}（约 ${sec}s）`;
+        versionState = { kind: 'wait', labelKey, sec };
       } else {
-        $('versionLabel').textContent = '正在重新连接…';
+        versionState = { kind: 'reconnecting' };
       }
+      renderVersionLabel();
       if (sec <= 11 && !reconnectInFlight) {
         reconnectInFlight = true;
         try {
@@ -1355,7 +2117,7 @@ dialog::backdrop {
               await loadDevices();
               $('btnReturnMenu').disabled = false;
               $('btnReboot').disabled = false;
-              showToast(doneToast || `盒子已重启，当前为「${MODE_LABELS[data.mode] || data.mode}」`);
+              showToast(doneToastKey ? tr(doneToastKey) : tr('rebootDoneMode', modeLabel(data.mode)));
               return;
             }
           }
@@ -1369,7 +2131,8 @@ dialog::backdrop {
         setModeControlsBusy(false);
         $('btnReturnMenu').disabled = false;
         $('btnReboot').disabled = false;
-        $('versionLabel').textContent = '请重新连接 Mazda-wireless 热点后刷新';
+        versionState = { kind: 'rejoin' };
+        renderVersionLabel();
       }
     }, 1000);
   }
@@ -1378,17 +2141,17 @@ dialog::backdrop {
     const doReturn = async () => {
       $('btnReturnMenu').disabled = true;
       $('btnReboot').disabled = true;
-      showToast('正在重置并切回双协议主菜单…', 3500);
+      showToast(tr('returningToast'), 3500);
       try {
         await fetch('/cgi-bin/return_menu.cgi', { method: 'POST', cache: 'no-store' });
       } catch {}
-      waitReconnect('正在返回主菜单', '盒子已重启并进入双协议主菜单');
+      waitReconnect('returningLbl', 'returnedDone');
     };
     if (modeConfigLoaded && curOpMode !== 'menu') {
       openConfirm({
-        title: '切回双协议主菜单？',
-        desc: '当前处于单模式，此操作会将运行模式恢复为「双模式选单」并重启盒子（约 15 秒）。',
-        okText: '确认切回并重启',
+        title: tr('returnConfirmTitle'),
+        desc: tr('returnConfirmDesc'),
+        okText: tr('returnConfirmOk'),
         onConfirm: doReturn
       });
     } else {
@@ -1399,11 +2162,11 @@ dialog::backdrop {
   $('btnReboot').addEventListener('click', async () => {
     $('btnReturnMenu').disabled = true;
     $('btnReboot').disabled = true;
-    showToast('正在重启盒子…', 3500);
+    showToast(tr('rebootingToast'), 3500);
     try {
       await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' });
     } catch {}
-    waitReconnect('正在重启', '盒子已完成重启');
+    waitReconnect('rebootingLbl', 'rebootDone');
   });
 
   // Settings handlers (exact factory CGI contract)
@@ -1415,9 +2178,9 @@ dialog::backdrop {
     try {
       const r = await fetch('/cgi-bin/setprop.cgi?' + q, { cache: 'no-store' });
       if (!r.ok) throw new Error();
-      showToast('设置已保存');
+      showToast(tr('savedSettings'));
     } catch {
-      showToast('保存失败，请检查热点连接');
+      showToast(tr('saveFailNet'));
     }
   }
 
@@ -1425,24 +2188,24 @@ dialog::backdrop {
     try {
       const r = await fetch(`/cgi-bin/audioselect.cgi?audio_rate=${encodeURIComponent($('audioRate').value)}&`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
-      showToast('音频流模式已保存');
-    } catch { showToast('保存失败'); }
+      showToast(tr('savedAudioRate'));
+    } catch { showToast(tr('saveFail')); }
   });
 
   $('audioDelay').addEventListener('change', async () => {
     try {
       const r = await fetch(`/cgi-bin/setprop.cgi?audio_delay=${encodeURIComponent($('audioDelay').value)}&`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
-      showToast('音频延时已保存');
-    } catch { showToast('保存失败'); }
+      showToast(tr('savedAudioDelay'));
+    } catch { showToast(tr('saveFail')); }
   });
 
   $('autoDisplay').addEventListener('change', async () => {
     try {
       const r = await fetch(`/cgi-bin/setprop.cgi?auto_display=${encodeURIComponent($('autoDisplay').value)}&`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
-      showToast('强制显示设置已保存');
-    } catch { showToast('保存失败'); }
+      showToast(tr('savedForceDisplay'));
+    } catch { showToast(tr('saveFail')); }
   });
 
   $('wifiChannel').addEventListener('change', saveGeneralProps);
@@ -1453,7 +2216,7 @@ dialog::backdrop {
   // Maintenance actions
   $('btnExportLogs').addEventListener('click', () => {
     const id = 'mazda_' + Date.now();
-    showToast('正在打包下载日志…');
+    showToast(tr('logsToast'));
     const a = document.createElement('a');
     a.href = `/cgi-bin/minizip.cgi?logID=${encodeURIComponent(id)}&`;
     a.download = `${id}.zip`;
@@ -1465,25 +2228,25 @@ dialog::backdrop {
   $('btnSwitchP2p').addEventListener('click', async () => {
     try {
       await fetch('/cgi-bin/switch_p2p.cgi', { cache: 'no-store' });
-      showToast('已切换 P2P 通道');
+      showToast(tr('p2pDone'));
     } catch {
-      showToast('已发送切换指令');
+      showToast(tr('p2pSent'));
     }
   });
 
   $('btnFactoryReset').addEventListener('click', () => {
     openConfirm({
-      title: '恢复出厂设置？',
-      desc: '将重置 Wi-Fi 频段与延时等系统配置，完成后盒子可能断开当前连接。',
-      okText: '恢复出厂',
+      title: tr('resetConfirmTitle'),
+      desc: tr('resetConfirmDesc'),
+      okText: tr('resetConfirmOk'),
       danger: true,
       onConfirm: async () => {
         try {
           await fetch('/cgi-bin/factoryreset.cgi?wifi_channel=36&delayTimer=0&', { cache: 'no-store' });
-          showToast('已恢复出厂设置');
+          showToast(tr('resetDone'));
           setTimeout(loadSystemInfo, 1500);
         } catch {
-          showToast('已发送重置指令');
+          showToast(tr('resetSent'));
         }
       }
     });
@@ -1551,7 +2314,7 @@ dialog::backdrop {
         return new Promise((resolve, reject) => {
           const fr = new FileReader();
           fr.onload = () => resolve(new Uint8Array(fr.result));
-          fr.onerror = () => reject(new Error('浏览器无法读取所选文件'));
+          fr.onerror = () => reject(otaErr('errReadFile'));
           fr.readAsArrayBuffer(file);
         });
       });
@@ -1559,7 +2322,7 @@ dialog::backdrop {
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(new Uint8Array(fr.result));
-      fr.onerror = () => reject(new Error('浏览器无法读取所选文件'));
+      fr.onerror = () => reject(otaErr('errReadFile'));
       fr.readAsArrayBuffer(file);
     });
   }
@@ -1568,14 +2331,14 @@ dialog::backdrop {
     const file = otaFileInput.files && otaFileInput.files[0];
     if (!file) return;
     if (!file.size) {
-      showToast('所选文件大小为 0 字节，请确认文件已下载到本地');
+      showToast(tr('errEmptyFile'));
       return;
     }
     const sizeMB = (file.size / 1048576).toFixed(2);
     openConfirm({
-      title: '刷入本地固件？',
-      desc: `将「${file.name}」（${sizeMB} MB）写入备用 A/B 分区并自动重启。刷写期间请勿断电。`,
-      okText: '开始刷写',
+      title: tr('otaConfirmTitle'),
+      desc: tr('otaConfirmDesc', file.name, sizeMB),
+      okText: tr('otaConfirmOk'),
       danger: false,
       onConfirm: () => flashLocalOta(file)
     });
@@ -1584,13 +2347,13 @@ dialog::backdrop {
   function validateOtaHeader(bytes, fileSize) {
     const BS = 131072;
     if (bytes.length <= BS) {
-      throw new Error(`文件过小（读取 ${bytes.length} / 声明 ${fileSize} 字节），请确认是完整 .bin 固件`);
+      throw otaErr('errTooSmall', bytes.length, fileSize);
     }
     let end = 0;
     while (end < 4096 && end < bytes.length && bytes[end] !== 0) end++;
     const hdr = new TextDecoder('ascii').decode(bytes.subarray(0, end));
     if (!hdr.includes('ota_version=0') || !hdr.includes('bs_size=131072')) {
-      throw new Error('固件头校验失败：非本设备（AX1800）格式');
+      throw otaErr('errBadHeader');
     }
     let curType = '', kernelSize = 0, rootfsSize = 0, packetMd5 = '';
     const order = [];
@@ -1606,23 +2369,23 @@ dialog::backdrop {
       }
     }
     if (order[0] !== 'kernel' || order[1] !== 'rootfs' || kernelSize <= 0 || rootfsSize <= 0) {
-      throw new Error('固件分区顺序或大小字段异常');
+      throw otaErr('errBadPartOrder');
     }
     const expected = BS + kernelSize + rootfsSize;
     if (expected !== bytes.length) {
-      throw new Error(`固件长度不匹配（头部声明 ${expected}，实际 ${bytes.length} 字节）`);
+      throw otaErr('errLenMismatch', expected, bytes.length);
     }
     if (rootfsSize > 16 * 1024 * 1024) {
-      throw new Error('Rootfs 分区超过 16 MiB 硬件上限');
+      throw otaErr('errRootfsLimit');
     }
     const rfOff = BS + kernelSize;
     if (bytes[rfOff] !== 0x68 || bytes[rfOff + 1] !== 0x73 || bytes[rfOff + 2] !== 0x71 || bytes[rfOff + 3] !== 0x73) {
-      throw new Error('Rootfs 分区不是有效的 SquashFS (hsqs) 镜像');
+      throw otaErr('errBadSquashfs');
     }
     if (packetMd5) {
       const gotPacketMd5 = md5Bytes(bytes.subarray(BS));
       if (gotPacketMd5 !== packetMd5) {
-        throw new Error('固件主体 MD5 与头部声明不一致，文件可能已损坏');
+        throw otaErr('errBadPacketMd5');
       }
     }
   }
@@ -1630,14 +2393,13 @@ dialog::backdrop {
   async function flashLocalOta(file) {
     const wrap = $('otaProgressWrap');
     const fill = $('otaFill');
-    const status = $('otaStatus');
     const pickBtn = $('btnPickOta');
     let wakeLock = null;
 
     wrap.classList.add('active');
     pickBtn.disabled = true;
     fill.style.width = '2%';
-    status.textContent = '正在校验固件头与 MD5…';
+    setOtaStatus('otaVerifying');
 
     try {
       if (navigator.wakeLock && navigator.wakeLock.request) {
@@ -1671,36 +2433,40 @@ dialog::backdrop {
           } catch {}
           await new Promise((r) => setTimeout(r, 400));
         }
-        if (!ok) throw new Error(`分块 ${i + 1}/${total} 上传失败`);
+        if (!ok) throw otaErr('errChunkFail', i + 1, total);
 
         if (i % 15 === 0 || i === total - 1) {
           const pct = Math.round(((i + 1) / total) * 85);
           fill.style.width = pct + '%';
-          status.textContent = `正在上传 ${Math.round(((i + 1) / total) * 100)}%（${i + 1}/${total}）`;
+          setOtaStatus('otaUploading', Math.round(((i + 1) / total) * 100), i + 1, total);
         }
       }
 
       if (!lastResp.includes('file check success')) {
-        throw new Error('设备端 MD5 校验未通过');
+        throw otaErr('errDeviceMd5');
       }
 
       fill.style.width = '92%';
-      status.textContent = '上传完成，正在写入 Flash 分区（约 20 秒，请勿断电）…';
+      setOtaStatus('otaDeploying');
 
       const subRes = await fetch(`/cgi-bin/submition.cgi?filename=${encodeURIComponent(safeName)}&`, { cache: 'no-store' });
       const subTxt = await subRes.text();
       if (!subRes.ok || !subTxt.includes('ota update ok')) {
-        throw new Error('写入 Flash 失败：' + subTxt.slice(0, 60));
+        throw otaErr('errDeployFail', subTxt.slice(0, 60));
       }
 
       fill.style.width = '100%';
-      status.textContent = '刷写成功，正在重启至新固件…';
-      showToast('固件升级完成，正在重启', 4000);
+      setOtaStatus('otaFlashed');
+      showToast(tr('otaDoneToast'), 4000);
       try { await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' }); } catch {}
-      waitReconnect('正在启动新固件');
+      waitReconnect('otaStartingNew', null);
     } catch (err) {
-      status.textContent = '升级中止：' + (err && err.message ? err.message : '未知错误');
-      showToast('固件校验或上传失败');
+      if (err && err.i18nKey) {
+        setOtaStatus('otaAborted', { i18nKey: err.i18nKey, i18nArgs: err.i18nArgs || [] });
+      } else {
+        setOtaStatus('otaAborted', err && err.message ? err.message : null);
+      }
+      showToast(tr('otaFailToast'));
       pickBtn.disabled = false;
     } finally {
       if (wakeLock) { try { await wakeLock.release(); } catch {} }
@@ -1720,6 +2486,8 @@ dialog::backdrop {
     }
   });
 
+  renderLangItems();
+  applyStaticI18n();
   loadSystemInfo();
   loadDevices();
   loadModeConfig(5);
