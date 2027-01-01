@@ -196,6 +196,8 @@ def main():
         '\t\t\t\tTARGET_MAC=`cat /usr/data/.next_boot_aa | tr -cd "0-9A-Fa-f"`\n'
         '\t\t\t\trm -f /usr/data/.next_boot_aa\n'
         '\t\t\t\tsync\n'
+        '\t\t\t\tmkdir -p /usr/data/log 2>/dev/null\n'
+        '\t\t\t\techo "[boot] S30 consumed .next_boot_aa=[$TARGET_MAC]" >> /usr/data/log/aa_wd_history.log 2>/dev/null\n'
         '\t\t\t\tif [ "${#TARGET_MAC}" = "12" ];then\n'
         '\t\t\t\t\techo "$TARGET_MAC" > /tmp/.mazda_target_mac\n'
         '\t\t\t\telse\n'

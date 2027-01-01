@@ -81,9 +81,12 @@ esac
 TMP="${CFG}.tmp.$$"
 if printf 'mode=%s\nautoconn_delay=%s\n' "$NEW_MODE" "$NEW_DELAY" > "$TMP" && mv "$TMP" "$CFG"; then
   if [ "$NEW_MODE" = "aa_only" ]; then
-    rm -f /usr/data/.next_boot_aa /tmp/.mazda_target_mac /tmp/.mazda_bt_idle \
-          /tmp/.aa_wd_live /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc /tmp/.aa_wd_bt_reconn \
-          /tmp/.aa_wd_wifi_up /tmp/.aa_wd_aoa_ok /tmp/.aa_wd_usb_ready /tmp/.aa_wd_car_usb_disc
+    rm -f /usr/data/.next_boot_aa /tmp/.mazda_target_mac /tmp/.mazda_bt_idle
+    if [ "$NEW_MODE" != "$CUR_MODE" ] || [ "$DO_REBOOT" = "1" ]; then
+      rm -f /tmp/.aa_wd_live /tmp/.aa_wd_live_pid /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc \
+            /tmp/.aa_wd_wifi_up /tmp/.aa_wd_aoa_ok /tmp/.aa_wd_usb_ready /tmp/.aa_wd_car_usb_disc \
+            /tmp/.aa_wd_replugging /tmp/.aa_wd_flap
+    fi
     setprop persist.sys.link.type 1 >/dev/null 2>&1
     setprop persist.suding.connect.type auto >/dev/null 2>&1
     printf '1' > /usr/data/property/persist.sys.link.type 2>/dev/null
@@ -91,8 +94,9 @@ if printf 'mode=%s\nautoconn_delay=%s\n' "$NEW_MODE" "$NEW_DELAY" > "$TMP" && mv
   elif [ "$NEW_MODE" != "$CUR_MODE" ] || [ "$DO_REBOOT" = "1" ]; then
     rm -f /usr/data/.next_boot_aa /tmp/.mazda_target_mac \
           /usr/data/property/persist.suding.connect.type \
-          /tmp/.aa_wd_live /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc /tmp/.aa_wd_bt_reconn \
-          /tmp/.aa_wd_wifi_up /tmp/.aa_wd_aoa_ok /tmp/.aa_wd_usb_ready /tmp/.aa_wd_car_usb_disc
+          /tmp/.aa_wd_live /tmp/.aa_wd_live_pid /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc \
+          /tmp/.aa_wd_wifi_up /tmp/.aa_wd_aoa_ok /tmp/.aa_wd_usb_ready /tmp/.aa_wd_car_usb_disc \
+          /tmp/.aa_wd_replugging /tmp/.aa_wd_flap
     setprop persist.sys.link.type 0 >/dev/null 2>&1
     printf '0' > /usr/data/property/persist.sys.link.type 2>/dev/null
   fi
