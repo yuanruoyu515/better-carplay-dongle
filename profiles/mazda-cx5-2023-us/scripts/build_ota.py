@@ -10,9 +10,9 @@ Usage:
     --factory-ota factory/BY_202603131337_factory_original.bin \
     --rootfs factory/rootfs \
     --ximage factory/xImage \
-    --version 202603131337MZ17 \
+    --version 202603131337MZ20 \
     --ssid Mazda-wireless \
-    --out build/BY_202603131337MZ17_menu.bin
+    --out build/BY_202603131337MZ20_menu.bin
 """
 import argparse
 import hashlib
@@ -82,10 +82,10 @@ def main():
     ap.add_argument("--libs-dir", default="build/mips", help="Directory containing compiled libmazda_menu.so & libmazda_name.so")
     ap.add_argument("--assets-dir", default="build/v4_assets", help="Directory containing mazda_assets_v4.bin & mazda_font_v4.bin")
     ap.add_argument("--web-dir", default="web", help="Directory containing index.html, return_menu.cgi, devices.cgi")
-    ap.add_argument("--version", default="202603131337MZ17", help="Custom firmware version tag")
+    ap.add_argument("--version", default="202603131337MZ20", help="Custom firmware version tag")
     ap.add_argument("--factory-version", default="202603131337C", help="Stock version string in S30custom_config & config.ini")
     ap.add_argument("--ssid", default="Mazda-wireless", help="Custom Bluetooth & Wi-Fi hotspot name")
-    ap.add_argument("--out", default="build/BY_202603131337MZ17_menu.bin", help="Output OTA .bin path")
+    ap.add_argument("--out", default="build/BY_202603131337MZ20_menu.bin", help="Output OTA .bin path")
     args = ap.parse_args()
 
     # 0. Self-test OTA CRC algorithm against your pristine factory backup

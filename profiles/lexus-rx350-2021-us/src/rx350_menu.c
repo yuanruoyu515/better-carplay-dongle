@@ -20,7 +20,7 @@
 #include "rx350_render.h"
 
 /*
- * librx350_menu V1.2 (20261008RX3 — 2021 US Lexus RX350 Base 800x480)
+ * librx350_menu V1.2 (20261008RX4 — 2021 US Lexus RX350 Base 800x480)
  *   - Dynamic Multi-Device Modern Minimalist Lexus Selection Menu (800x480 @ 30fps)
  *   - Configurable Operating Modes (/usr/data/dongle_config.txt):
  *       * menu    : Dual-protocol multi-device menu with optional 5–30s boot auto-connect
@@ -3305,6 +3305,6 @@ static void rx350_menu_init(void) {
     set_bt_idle_flag(1);
 
     reload_menu_rows_safe();
-    mlog("librx350_menu V1.2: ACTIVE in %s (RX350 800x480 RX3 mode=%s autoconn=%ds rows=%d)",
+    mlog("librx350_menu V1.2: ACTIVE in %s (RX350 800x480 RX4 mode=%s autoconn=%ds rows=%d)",
          exe, op_mode_name(g_op_mode), g_autoconn_delay_s, g_row_count);
 }

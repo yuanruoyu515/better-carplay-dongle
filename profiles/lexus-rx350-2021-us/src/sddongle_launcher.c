@@ -30,7 +30,7 @@ static void apply_boot_config(void) {
     (void)symlink("/tmp/rx350_menu.log", "/usr/data/log/rx350_menu.log");
 
     /* Report custom RX350 firmware version in sys.system.version */
-    (void)system("setprop sys.system.version \"20261008RX3\" >/dev/null 2>&1");
+    (void)system("setprop sys.system.version \"20261008RX4\" >/dev/null 2>&1");
 
     /* M5 fix: only apply recommended defaults ONCE on first RX350 install, preserving Web Admin edits! */
     if (access("/usr/data/.rx350_defaults_v1", F_OK) != 0) {

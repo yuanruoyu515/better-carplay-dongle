@@ -14,7 +14,7 @@ Usage (stock update tar):
     --mips-dir build/mips \
     --assets-dir build/assets \
     --web-dir web \
-    --out build/RX350_20261008RX3_menu.bin
+    --out build/RX350_20261008RX4_menu.bin
 
 Usage (extracted stock rootfs directory):
   python3 scripts/build_ota.py --stock-dir /path/to/stock-rootfs ...
@@ -181,7 +181,7 @@ def main():
     ap.add_argument("--mips-dir", default="build/mips", help="Directory containing compiled MIPS binaries")
     ap.add_argument("--assets-dir", default="build/assets", help="Directory containing rx350_assets.bin & rx350_font.bin")
     ap.add_argument("--web-dir", default="web", help="Directory containing index.html, devices.cgi, return_menu.cgi, config.cgi")
-    ap.add_argument("--out", default="build/RX350_20261008RX3_menu.bin", help="Output OTA tar path")
+    ap.add_argument("--out", default="build/RX350_20261008RX4_menu.bin", help="Output OTA tar path")
     ap.add_argument("--skip-md5", action="store_true", help="Skip strict factory MD5 check (only for porting to another stock build)")
     args = ap.parse_args()
 

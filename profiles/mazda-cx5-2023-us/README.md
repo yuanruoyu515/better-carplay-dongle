@@ -1,4 +1,4 @@
-# 2023 美版 Mazda CX-5 成熟落地方案 (`202603131337MZ19`)
+# 2023 美版 Mazda CX-5 成熟落地方案 (`202603131337MZ20`)
 
 面向 **2023 款美版马自达 CX-5（10.25 英寸 `1280×480` Mazda Connect 宽屏，纯中控 Commander 旋钮）** 与 **博易 `AX1800` SPI NAND 盒子**（Ingenic X1600，实测为 Jemluse `CTT168-1` / 博易 `BY969D` 同平台，`platform:AX1800` / `custom:boyiC`，默认后台 `192.168.18.9`，A/B 分区 SquashFS OTA）的开箱即用方案，已完成多轮真车验证与双轮独立盲审。
 
@@ -18,7 +18,7 @@
 
 ## 方式一：使用 GitHub Release 预编译包（推荐，免装 Zig / Swift）
 
-1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `mazda-cx5-2023-us-v2.1.0-202603131337MZ19.tar.gz` 并解压；
+1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `mazda-cx5-2023-us-v2.2.0-202603131337MZ20.tar.gz` 并解压；
 2. 将你自己盒子备份的原厂固件放到 `factory/BY_202603131337.bin` 并解包：
 
 ```bash
@@ -35,12 +35,12 @@ python3 scripts/build_ota.py \
   --factory-ota factory/BY_202603131337.bin \
   --rootfs factory/rootfs \
   --ximage factory/xImage \
-  --version 202603131337MZ19 \
+  --version 202603131337MZ20 \
   --ssid Mazda-wireless \
-  --out build/BY_202603131337MZ19_menu.bin
+  --out build/BY_202603131337MZ20_menu.bin
 
 # 连上盒子 Wi-Fi（192.168.18.9）离线刷写
-python3 scripts/flash_ota.py build/BY_202603131337MZ19_menu.bin BY_202603131337MZ19_menu
+python3 scripts/flash_ota.py build/BY_202603131337MZ20_menu.bin BY_202603131337MZ20_menu
 ```
 
 ---
@@ -68,9 +68,9 @@ python3 scripts/build_ota.py \
   --factory-ota factory/BY_202603131337.bin \
   --rootfs factory/rootfs \
   --ximage factory/xImage \
-  --version 202603131337MZ19 \
+  --version 202603131337MZ20 \
   --ssid Mazda-wireless \
-  --out build/BY_202603131337MZ19_menu.bin
+  --out build/BY_202603131337MZ20_menu.bin
 
-python3 scripts/flash_ota.py build/BY_202603131337MZ19_menu.bin BY_202603131337MZ19_menu
+python3 scripts/flash_ota.py build/BY_202603131337MZ20_menu.bin BY_202603131337MZ20_menu
 ```

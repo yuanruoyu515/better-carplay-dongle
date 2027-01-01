@@ -17,10 +17,10 @@
 [![Mazda Verified](https://img.shields.io/badge/Real%20Car%20Tested-2023%20Mazda%20CX--5%20(US)%20%E2%9C%93-30D158?style=flat-square&logo=mazda&logoColor=white)](profiles/mazda-cx5-2023-us/)
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#two-production-ready-drop-in-profiles)
-[![Release](https://img.shields.io/badge/Release-v2.1.0%20(MZ19%20%2B%20RX3)-F5F5F7?style=flat-square)](#two-production-ready-drop-in-profiles)
+[![Release](https://img.shields.io/badge/Release-v2.2.0%20(MZ20%20%2B%20RX4)-F5F5F7?style=flat-square)](#two-production-ready-drop-in-profiles)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
 
-[Drop-In Profiles](#two-production-ready-drop-in-profiles) · [Lexus RX350 (`RX3`)](#profile-1-2021-us-lexus-rx350-base-rx3) · [Mazda CX-5 (`MZ19`)](#profile-2-2023-us-mazda-cx-5-mz19) · [Web Console](#minimalist-dark-mode-web-console) · [Porting Guides](#porting-to-other-models--car-brands) · [Architecture](docs/ARCHITECTURE.md)
+[Drop-In Profiles](#two-production-ready-drop-in-profiles) · [Lexus RX350 (`RX4`)](#profile-1-2021-us-lexus-rx350-base-rx4) · [Mazda CX-5 (`MZ20`)](#profile-2-2023-us-mazda-cx-5-mz20) · [Web Console](#minimalist-dark-mode-web-console) · [Porting Guides](#porting-to-other-models--car-brands) · [Architecture](docs/ARCHITECTURE.md)
 
 </div>
 
@@ -38,9 +38,9 @@ The project now ships **two mature, real-car-verified drop-in vehicle profiles**
 
 ## Two Production-Ready Drop-In Profiles
 
-Prebuilt release kits (no Zig or Swift toolchain required — just supply your own stock backup and pack/flash in 1 minute) are published under [GitHub Releases (`v2.1.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases):
+Prebuilt release kits (no Zig or Swift toolchain required — just supply your own stock backup and pack/flash in 1 minute) are published under [GitHub Releases (`v2.2.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases):
 
-| Comparison | **2021 US Lexus RX350 Base (`20261008RX3`)** | **2023 US Mazda CX-5 (`202603131337MZ19`)** |
+| Comparison | **2021 US Lexus RX350 Base (`20261008RX4`)** | **2023 US Mazda CX-5 (`202603131337MZ20`)** |
 | :--- | :--- | :--- |
 | **Profile Directory** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) |
 | **Real-Car Status** | **Real-Car Verified ✓** (+ independent blind audit) | **Real-Car Verified ✓** (+ dual independent blind audits) |
@@ -53,7 +53,7 @@ Prebuilt release kits (no Zig or Swift toolchain required — just supply your o
 
 ---
 
-## Profile 1: 2021 US Lexus RX350 Base (`RX3`)
+## Profile 1: 2021 US Lexus RX350 Base (`RX4`)
 
 Built for the **2021 US Lexus RX350 Base** (8" capacitive touchscreen + center console Remote Touch touchpad) on **AX1800M SPI NOR (`192.168.1.101`)**:
 
@@ -65,7 +65,7 @@ Built for the **2021 US Lexus RX350 Base** (8" capacitive touchscreen + center c
 
 ---
 
-## Profile 2: 2023 US Mazda CX-5 (`MZ19`)
+## Profile 2: 2023 US Mazda CX-5 (`MZ20`)
 
 Built for the **2023 US Mazda CX-5** (10.25" `1280×480` Mazda Connect + Commander Rotary Knob) on **Boyi AX1800 SPI NAND (`192.168.18.9`)**:
 

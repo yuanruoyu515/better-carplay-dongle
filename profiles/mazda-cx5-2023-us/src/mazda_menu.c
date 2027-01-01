@@ -22,7 +22,7 @@
 #include "mazda_render_v4.h"
 
 /*
- * libmazda_menu V4.5 (202603131337MZ19)
+ * libmazda_menu V4.5 (202603131337MZ20)
  *   - Dynamic Multi-Device Minimalist Mazda Selection Menu (1280x480)
  *   - Configurable Operating Modes (/usr/data/dongle_config.txt):
  *       * menu    : Dual-protocol multi-device menu with optional 5–30s boot auto-connect
@@ -3414,6 +3414,6 @@ static void mazda_menu_init(void) {
     set_bt_idle_flag(1);
 
     reload_menu_rows_safe();
-    mlog("libmazda_menu V4.5: ACTIVE in %s (MZ19 mode=%s autoconn=%ds rows=%d)",
+    mlog("libmazda_menu V4.5: ACTIVE in %s (MZ20 mode=%s autoconn=%ds rows=%d)",
          exe, op_mode_name(g_op_mode), g_autoconn_delay_s, g_row_count);
 }
