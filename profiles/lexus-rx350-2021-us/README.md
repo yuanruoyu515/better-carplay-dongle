@@ -17,7 +17,7 @@
   - 蓝牙层支持每次重连自动刷新远程蓝牙名（`HCI_Remote_Name_Request`），保留蓝牙配对密钥；
   - CarPlay 层支持启动时直接同步 iOS 实时 `clientName`，保持列表名称始终最新。
 - **支持 Toyota/Lexus `special_count=1` 专有 H.264 输出规范**：流起始仅送一次 AVCC SPS/PPS + Baseline Profile 实时编码，画面稳定流畅。
-- **内置现代简约暗黑网页后台（`http://192.168.1.101/`）**：支持三档运行模式切换（双协议选单 / 单模式 CarPlay 复用已存 Apple 设备列表 / 单模式 Android Auto）、开机 5–30s 原位环形倒计时自动连接上次设备、动态 IP 校验、USTAR 预检本地刷机、一键回主菜单、设备管理与日志导出。
+- **内置现代简约暗黑网页后台（`http://192.168.1.101/`，部分批次为 `192.168.200.1`）**：支持中/英双语自动识别与右上角地球图标一键切换、三档运行模式切换（双协议选单 / 单模式 CarPlay 复用已存 Apple 设备列表 / 单模式 Android Auto）、开机 5–30s 原位环形倒计时自动连接上次设备、动态 IP 校验、USTAR 预检本地刷机、一键回主菜单、设备管理与日志导出。
 
 ---
 
@@ -49,7 +49,7 @@ python3 scripts/flash_ota.py build/RX350_20261008RX3_menu.bin RX350_20261008RX3_
 cd profiles/lexus-rx350-2021-us
 mkdir -p build/mips build/assets
 
-# 1) 生成 800x480 图标精灵与 4-bit 字库（支持 --ssid / --logo 自定义）
+# 1) 生成 800x480 图标精灵与 4-bit 字库（支持 --ssid / --logo / --lang en / --no-cjk 自定义）
 swift scripts/build_assets.swift \
   --ssid "Lexus-wireless" \
   --logo "assets/lexus_emblem.png" \
@@ -63,7 +63,7 @@ zig cc "${CFLAGS[@]}" -shared -fPIC src/rx350_menu.c -lpthread -ldl -lm -o build
 zig cc "${CFLAGS[@]}" src/sdsdk_launcher.c -o build/mips/sdsdk
 zig cc "${CFLAGS[@]}" src/sddongle_launcher.c -o build/mips/sdDongle
 
-# 3) 打包可复现 USTAR .tar OTA（需自备原厂协议包 factory/ax_202610081657.bin）
+# 3) 打包可复现 USTAR .tar OTA（支持 --stock-tar 或已解包的 --stock-dir 目录）
 python3 scripts/build_ota.py \
   --stock-tar factory/ax_202610081657.bin \
   --mips-dir build/mips \
@@ -71,7 +71,7 @@ python3 scripts/build_ota.py \
   --web-dir web \
   --out build/RX350_20261008RX3_menu.bin
 
-# 4) 离线刷写与随时无损回滚
+# 4) 离线刷写与随时无损回滚（若盒子后台为 192.168.200.1，加 RX350_HOST=192.168.200.1）
 python3 scripts/flash_ota.py build/RX350_20261008RX3_menu.bin RX350_20261008RX3_menu
 # 回滚原厂：
 # python3 scripts/flash_ota.py factory/ax_202610081657.bin ax_202610081657

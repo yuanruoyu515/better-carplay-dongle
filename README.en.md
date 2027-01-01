@@ -79,7 +79,7 @@ Built for the **2023 US Mazda CX-5** (10.25" `1280×480` Mazda Connect + Command
 
 ## Minimalist Dark Mode Web Console
 
-Both profiles include a zero-CDN, offline-ready minimalist dark-mode Web Console (the Admin IP is determined by the **dongle hardware platform**, not the car brand: **`http://192.168.18.9/` on `AX1800` NAND dongles**, **`http://192.168.1.101/` on `AX1800M` SPI NOR dongles**):
+Both profiles include a zero-CDN, offline-ready minimalist dark-mode Web Console with **automatic Chinese / English language detection and a top-right globe menu switcher** (the Admin IP is determined by the **dongle hardware platform**, not the car brand: **`http://192.168.18.9/` on `AX1800` NAND dongles**, **`http://192.168.1.101/` on `AX1800M` SPI NOR dongles** — some `AX1800M` units serve it on `http://192.168.200.1/`):
 
 <img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle Minimalist Dark Mode Web Console" width="100%" />
 
@@ -95,7 +95,7 @@ Both profiles include a zero-CDN, offline-ready minimalist dark-mode Web Console
 
 Both profiles now share complete core feature parity (dual protocol, live device name sync, MRU sorting, instant cancel, inline delete, AA auto-return, and dark Web Console). When adapting to **another car brand**, **first choose your starting profile by your dongle's hardware platform**:
 
-- Dongle Admin IP is **`http://192.168.1.101/` (`AX1800M` SPI NOR)** → Start from [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) (includes touchscreen + touchpad + rotary support)
+- Dongle Admin IP is **`http://192.168.1.101/` (or `192.168.200.1`, `AX1800M` SPI NOR)** → Start from [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) (includes touchscreen + touchpad + rotary support; set `RX350_HOST=192.168.200.1` when flashing `192.168.200.1` units)
 - Dongle Admin IP is **`http://192.168.18.9/` (`AX1800` SPI NAND)** → Start from [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) (reuse `rx350_menu.c`'s touch handler if your head unit has a touchscreen)
 
 | Brand Family | Covered Models & Topics | Guide |

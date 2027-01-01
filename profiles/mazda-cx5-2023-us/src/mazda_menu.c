@@ -79,6 +79,11 @@
 #define LIBSD_OFF_REJECT_LINK_SET   0x0000dcd4u /* jalr at 0xdccc: rejected phone path */
 #define LIBSD_OFF_SWITCH_AA_SET     0x0000ddacu /* jalr at 0xdda4: Android connected -> switch AA */
 
+/* libsdvenc.so: h264_soft_new_video_encoder_handle + 0x1b8 loads &"high" for x264_param_apply_profile */
+#define VENC_PROFILE_INSN_OFF       0x1b8u      /* 0x76f98 - 0x76de0 */
+#define VENC_PROFILE_HIGH_INSN      0x24a5c7a8u /* addiu a1, a1, -0x3858 ("high") */
+#define VENC_PROFILE_BASELINE_INSN  0x24a5c794u /* addiu a1, a1, -0x386c ("baseline") */
+
 /* Function pointer typedefs */
 typedef void (*ScreenCallbackFn)(void *cb, const uint8_t *data, int len, int is_sps_pps);
 typedef const uint8_t *(*CFDictGetDataFn)(const void *dict, const void *key, void *buf, size_t max_len, size_t *out_len, int *out_err);
@@ -1878,6 +1883,34 @@ static int install_trampoline(uintptr_t addr, void *target_fn, const char *label
     return 0;
 }
 
+static int probe_writable(uintptr_t addr, const char *label) {
+    uintptr_t page = addr & ~(uintptr_t)4095u;
+    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        mlog("%s writable pre-check failed: errno=%d", label, errno);
+        return -1;
+    }
+    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    return 0;
+}
+
+static int restore_site(uintptr_t addr, const uint32_t orig[4]) {
+    uint32_t *fn = (uint32_t *)addr;
+    if (memcmp(fn, orig, 16) == 0) return 0;
+    uintptr_t page = addr & ~(uintptr_t)4095u;
+    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        mlog("restore_site mprotect failed at 0x%08X: errno=%d", (unsigned)addr, errno);
+        return -1;
+    }
+    memcpy(fn, orig, 16);
+    __builtin___clear_cache((char *)fn, (char *)fn + 16);
+#ifdef SYS_cacheflush
+    syscall(SYS_cacheflush, (void *)fn, 16, 3);
+#endif
+    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    mlog("restored original prologue at 0x%08X", (unsigned)addr);
+    return 0;
+}
+
 /*
  * Live CarPlay iOS device name capture (hooks AirPlayReceiverSessionStart at 0x00473930):
  * Reads exact live clientName from inStartInfo[0] and clientDeviceID (48-bit MAC) at inSession+0xc0,
@@ -1968,7 +2001,7 @@ static void rgba_to_i420_fast(const uint8_t *rgba,
 /* Satisfy unused undefined symbol in factory libsdvenc.so when dlopen'd */
 int g2d_RGB32ToYUV420Ext(void) { return -1; }
 
-static int v4_preflight_libsdvenc(void) {
+static int v4_preflight_libsdvenc_ex(int apply_patch) {
     if (!g_venc_dl) {
         g_venc_dl = dlopen("/usr/lib/libsdvenc.so", RTLD_LAZY | RTLD_LOCAL);
         if (!g_venc_dl) {
@@ -1983,25 +2016,30 @@ static int v4_preflight_libsdvenc(void) {
             return -1;
         }
     }
-    uint32_t *prof_insn = (uint32_t *)((uintptr_t)g_venc_new + (0x76f98u - 0x76de0u));
-    if (*prof_insn == 0x24a5c7a8u) {
+    uint32_t *prof_insn = (uint32_t *)((uintptr_t)g_venc_new + VENC_PROFILE_INSN_OFF);
+    if (*prof_insn == VENC_PROFILE_HIGH_INSN) {
+        if (!apply_patch) return 0;
         uintptr_t page = (uintptr_t)prof_insn & ~(uintptr_t)4095u;
         if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
             mlog("V4 preflight: mprotect libsdvenc failed errno=%d", errno);
             return -1;
         }
-        *prof_insn = 0x24a5c794u;
+        *prof_insn = VENC_PROFILE_BASELINE_INSN;
         __builtin___clear_cache((char *)prof_insn, (char *)prof_insn + 4);
 #ifdef SYS_cacheflush
         syscall(SYS_cacheflush, (void *)prof_insn, 4, 3);
 #endif
         (void)mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
         mlog("V4 preflight: patched libsdvenc x264 profile 'high' -> 'baseline'");
-    } else if (*prof_insn != 0x24a5c794u) {
+    } else if (*prof_insn != VENC_PROFILE_BASELINE_INSN) {
         mlog("V4 preflight: unexpected libsdvenc profile insn 0x%08x -> aborting!", *prof_insn);
         return -1;
     }
     return 0;
+}
+
+static int v4_preflight_libsdvenc(void) {
+    return v4_preflight_libsdvenc_ex(1);
 }
 
 static void v4_encoder_release_idle_ram(void) {
@@ -2802,8 +2840,8 @@ static void mazda_menu_init(void) {
     }
     g_res_loaded = 1;
 
-    if (v4_preflight_libsdvenc() != 0) {
-        mlog("libmazda_menu V4.3: libsdvenc preflight failed -> FAIL-OPEN to factory UI");
+    if (v4_preflight_libsdvenc_ex(0) != 0) {
+        mlog("libmazda_menu V4.5: libsdvenc preflight check failed -> FAIL-OPEN to factory UI");
         v4_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
@@ -2813,7 +2851,14 @@ static void mazda_menu_init(void) {
     /* Build relocated prologue stubs in one RX page (HID fail-open + AirPlay live-name sync) */
     uint32_t *stubs = (uint32_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (stubs != MAP_FAILED) {
+    if (stubs == MAP_FAILED) {
+        mlog("libmazda_menu V4.5: mmap stubs failed -> FAIL-OPEN to factory UI");
+        v4_free_resources(&g_res);
+        g_res_loaded = 0;
+        set_bt_idle_flag(0);
+        return;
+    }
+    {
         /* Stub 0: cmdHidMsgProcExt (0x42f678..0x42f688 -> resume 0x42f688) */
         uint32_t *hid_stub = &stubs[0];
         hid_stub[0] = 0x3c190042u;    /* lui   t9, 0x0042 */
@@ -2849,16 +2894,35 @@ static void mazda_menu_init(void) {
         g_orig_ap_start = (OrigApStartFn)ap_stub;
     }
 
-    /* M2 fix: verify BOTH core trampolines atomically BEFORE patching either one! */
+    /* M2 fix: verify BOTH core trampolines and page writability BEFORE patching either one, restoring on failure! */
     static const uint32_t exp_hid[4] = { EXPECTED_SD_HID0, EXPECTED_SD_HID1, EXPECTED_SD_HID2, EXPECTED_SD_HID3 };
     static const uint32_t exp_gsm[4] = { EXPECTED_SD_GSM0, EXPECTED_SD_GSM1, EXPECTED_SD_GSM2, EXPECTED_SD_GSM3 };
     static const uint32_t exp_ap[4]  = { EXPECTED_SD_AP0,  EXPECTED_SD_AP1,  EXPECTED_SD_AP2,  EXPECTED_SD_AP3  };
-    if (verify_trampoline_words(ADDR_SD_CMD_HID_PROC_EXT, exp_hid, "sdDongle HID") != 0 ||
-        verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") != 0 ||
+    int sites_ok = (verify_trampoline_words(ADDR_SD_CMD_HID_PROC_EXT, exp_hid, "sdDongle HID") == 0 &&
+                    verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") == 0 &&
+                    probe_writable(ADDR_SD_CMD_HID_PROC_EXT, "sdDongle HID") == 0 &&
+                    probe_writable(ADDR_SD_GET_SCREEN_MODE, "sdDongle ForceDisplay") == 0);
+    uint32_t saved_hid[4], saved_gsm[4];
+    if (sites_ok) {
+        memcpy(saved_hid, (const void *)ADDR_SD_CMD_HID_PROC_EXT, sizeof(saved_hid));
+        memcpy(saved_gsm, (const void *)ADDR_SD_GET_SCREEN_MODE, sizeof(saved_gsm));
+    }
+    if (!sites_ok ||
         install_trampoline(ADDR_SD_CMD_HID_PROC_EXT, (void *)my_sd_cmdHidMsgProcExt, "sdDongle HID") != 0 ||
-        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0) {
-        mlog("libmazda_menu V4.5: trampoline install failed -> FAIL-OPEN to factory UI");
-        if (stubs != MAP_FAILED) munmap(stubs, 4096);
+        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0 ||
+        v4_preflight_libsdvenc_ex(1) != 0) {
+        int hid_restored = 1;
+        if (sites_ok) {
+            hid_restored = (restore_site(ADDR_SD_CMD_HID_PROC_EXT, saved_hid) == 0);
+            (void)restore_site(ADDR_SD_GET_SCREEN_MODE, saved_gsm);
+        }
+        g_menu_failed = 1;
+        mlog("libmazda_menu V4.5: trampoline/encoder install failed -> FAIL-OPEN to factory UI");
+        if (hid_restored) {
+            g_orig_cmd_hid = NULL;
+            g_orig_ap_start = NULL;
+            munmap(stubs, 4096);
+        }
         v4_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
