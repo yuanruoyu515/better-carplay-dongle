@@ -2,12 +2,15 @@
 
 Drop-in profile for the **Haval Jolion Pro 2024 (Australia)**: Harman `GWMV2HH` head unit, `1920x720` touchscreen,
 on a Boyi / Suding **`AX1800M` SPI NOR** adapter (Ingenic X1600 + AIC8800D80, `platform:AX1800M` / `custom:suding`,
-default hotspot `smartBox-XXXX`, default admin page `192.168.1.101`, app-layer `.tar` OTA). The dongle shows up as
+default hotspot `smartBox-XXXX`, default admin page `192.168.1.101` (some units serve it on `192.168.200.1`), app-layer `.tar` OTA). The dongle shows up as
 **`CatDroid`** (Bluetooth name and Wi-Fi SSID).
 
-> **Status: build-verified, not yet car-tested.** Every hook offset is re-derived from the stock firmware (see
-> [`OFFSETS_JOLION.md`](OFFSETS_JOLION.md)). Items that can only be settled in the car are marked `TODO(car-tune)` in
-> the sources; please report results via a PR or issue.
+> **Status: car-tested ✓ (2024 Haval Jolion Pro, AU).** Wireless Android Auto connects, projects, and **stays
+> connected — the stock dual-protocol loop is gone** — the on-device menu and touch work, and disconnecting returns
+> cleanly to the menu without a head-unit power cycle. One known issue: the **Bluetooth name renders garbled** on this
+> pack (the Wi-Fi SSID is correct) — see `TODO(car-tune)`. Every hook offset is re-derived from the stock firmware (see
+> [`OFFSETS_JOLION.md`](OFFSETS_JOLION.md)); remaining items that can only be settled in the car are marked
+> `TODO(car-tune)` in the sources. Please report results for other `AX1800M` packs via a PR or issue.
 
 Target protocol pack: stock `202503272203CA`. This profile is ported from the
 [Lexus RX350 profile](../lexus-rx350-2021-us/) (pack `202610081657`); the on-device menu logic is the same, but this
@@ -85,8 +88,10 @@ The packer checks the JFFS2 estimate against the 1850 KiB cap (this build is abo
    `my_sd_cmdHidMsgProcExt`).
 2. **Video.** Confirm the car negotiates `1920x720`, accepts Baseline profile, and that the RX350 "SPS+PPS once" stream
    rule is harmless here (`custom_sr_thread`).
-3. **SSID.** `persist.sys.wifi.ssid` is not read by this pack; the SSID follows the Bluetooth name. Check the hotspot is
-   called `CatDroid` (`sdsdk_launcher.c`).
+3. **Bluetooth name / SSID.** Car-tested result: the Wi-Fi SSID renders correctly, but the **Bluetooth name came out
+   garbled** (not the configured name) on this `AX1800M` / `suding` pack — the name hook (`jolion_name.c`, resolved in
+   `libSdCommon.so`) offset needs re-derivation for this pack. `persist.sys.wifi.ssid` is not read here; the SSID
+   otherwise follows the Bluetooth name (`sdsdk_launcher.c`).
 4. **AirPlay name sync.** Off by default. `AirPlayReceiverSessionStart` struct offsets are carried over and unverified;
    enable with `ap_name_sync=1` in `/usr/data/dongle_config.txt` once CarPlay is confirmed working (reads are fault-proof).
 

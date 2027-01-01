@@ -12,6 +12,7 @@
 
 [![Mazda Verified](https://img.shields.io/badge/Real%20Car%20Tested-2023%20Mazda%20CX--5%20(US)%20%E2%9C%93-30D158?style=flat-square&logo=mazda&logoColor=white)](profiles/mazda-cx5-2023-us/)
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
+[![Jolion Verified](https://img.shields.io/badge/Real%20Car%20Tested-2024%20GWM%20Haval%20Jolion%20Pro%20(AU)%20%E2%9C%93-30D158?style=flat-square)](profiles/gwm-haval-jolion-2024-au/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#two-production-ready-drop-in-profiles)
 [![Release](https://img.shields.io/badge/Release-v2.1.0%20(MZ19%20%2B%20RX3)-F5F5F7?style=flat-square)](#two-production-ready-drop-in-profiles)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
