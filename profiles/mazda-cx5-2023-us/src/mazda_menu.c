@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,10 +48,16 @@
 #define BT_IDLE_FLAG    "/tmp/.mazda_bt_idle"
 
 /* Tmpfs IPC files for AA Watchdog across sdDongle parent/child fork() restarts */
-#define AA_WD_LIVE      "/tmp/.aa_wd_live"
-#define AA_WD_DISC      "/tmp/.aa_wd_disc"
-#define AA_WD_EVER_DISC "/tmp/.aa_wd_ever_disc"
-#define AA_WD_BT_RECONN "/tmp/.aa_wd_bt_reconn"
+#define AA_WD_LIVE          "/tmp/.aa_wd_live"          /* True live AA: Wi-Fi TCP + car USB AOA */
+#define AA_WD_DISC          "/tmp/.aa_wd_disc"          /* AA disconnect timestamp (ms) */
+#define AA_WD_EVER_DISC     "/tmp/.aa_wd_ever_disc"     /* Seen at least one AA disconnect */
+#define AA_WD_BT_RECONN     "/tmp/.aa_wd_bt_reconn"     /* Legacy BT reconnect marker */
+#define AA_WD_WIFI_UP       "/tmp/.aa_wd_wifi_up"       /* Phone Wi-Fi TCP connected (state=2) */
+#define AA_WD_AOA_OK        "/tmp/.aa_wd_aoa_ok"        /* Latest AoaServicePrivate::aoaNotify(true) */
+#define AA_WD_USB_READY     "/tmp/.aa_wd_usb_ready"     /* Car USB AOA confirmed for live AA */
+#define AA_WD_CAR_USB_DISC  "/tmp/.aa_wd_car_usb_disc"  /* Car USB dropped while AOA active (ignition off) */
+#define OTG_SWITCH_PATH     "/sys/devices/platform/apb/10000000.otg_new_phy/sw_switch_hsotg"
+#define LOG_SYMLINK_PATH    "/usr/data/log/mazda_menu.log"
 
 /* Exact addresses verified from BY_202603131337 /usr/bin/sdDongle (non-PIE MIPS32el) */
 #define ADDR_SD_FAKE_AUTO_EXIT_LO   0x00416cc0u /* FakeAuto exit/disconnect func */
@@ -89,6 +96,8 @@ typedef int  (*PropGetStrFn)(const char *key, char *val);
 typedef int  (*PropSetIntFn)(const char *key, int val);
 typedef int  (*SwitchBoardFn)(int board, int mode);
 typedef void (*BtMsgProcFn)(void *self, const char *msg);
+typedef void (*AoaUeventFn)(void *self, const char *msg);
+typedef void (*AoaNotifyFn)(void *self, bool ok);
 
 /* libsdvenc.so (x264) dynamic symbols */
 typedef void *(*VencNewFn)(int in_w, int in_h, int out_w, int out_h);
@@ -197,6 +206,10 @@ static PropGetStrFn  g_real_prop_get_str = NULL;
 static PropSetIntFn  g_real_prop_set_int = NULL;
 static SwitchBoardFn g_real_switch_board = NULL;
 static BtMsgProcFn   g_real_bt_msg_proc  = NULL;
+static AoaUeventFn   g_real_aoa_uevent   = NULL;
+static AoaNotifyFn   g_real_aoa_notify   = NULL;
+
+static void disassoc_wifi_stas(void);
 
 /* On-device V4 renderer + libsdvenc encoder + lazy H.264 IDR cache */
 static V4Resources   g_res;
@@ -742,9 +755,17 @@ static void reload_menu_rows_safe(void) {
 
 /* ==================== AA Watchdog Helpers (link_type==1) ==================== */
 
+static void ensure_log_symlink(void) {
+    char target[128] = {0};
+    ssize_t n = readlink(LOG_SYMLINK_PATH, target, sizeof(target) - 1);
+    if (n > 0 && strcmp(target, LOG_PATH) == 0) return;
+    unlink(LOG_SYMLINK_PATH);
+    (void)symlink(LOG_PATH, LOG_SYMLINK_PATH);
+}
+
 static void write_ms_file(const char *path, int64_t val) {
-    char tmp[96];
-    snprintf(tmp, sizeof(tmp), "%s.tmp.%d", path, (int)getpid());
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s.tmp.%d.%lx", path, (int)getpid(), (unsigned long)pthread_self());
     FILE *f = fopen(tmp, "w");
     if (!f) return;
     fprintf(f, "%lld\n", (long long)val);
@@ -763,8 +784,58 @@ static int read_ms_file(const char *path, int64_t *out) {
     return 0;
 }
 
+static void write_sysfs_str(const char *path, const char *val) {
+    int fd = open(path, O_WRONLY);
+    if (fd < 0) return;
+    size_t len = strlen(val);
+    if (write(fd, val, len) < 0) {
+        /* best effort */
+    }
+    close(fd);
+}
+
+static void aa_wd_clear_all_files(void) {
+    unlink(AA_WD_LIVE);
+    unlink(AA_WD_DISC);
+    unlink(AA_WD_EVER_DISC);
+    unlink(AA_WD_BT_RECONN);
+    unlink(AA_WD_WIFI_UP);
+    unlink(AA_WD_AOA_OK);
+    unlink(AA_WD_USB_READY);
+    unlink(AA_WD_CAR_USB_DISC);
+}
+
+static void aa_wd_try_promote_live(int64_t now, const char *source) {
+    if (access(AA_WD_CAR_USB_DISC, F_OK) == 0) return;
+    int64_t wifi_ms = 0;
+    int64_t aoa_ms = 0;
+    if (read_ms_file(AA_WD_WIFI_UP, &wifi_ms) == 0 && wifi_ms > 0 &&
+        read_ms_file(AA_WD_AOA_OK, &aoa_ms) == 0 && aoa_ms > 0 &&
+        aoa_ms >= wifi_ms - 2000) {
+        write_ms_file(AA_WD_USB_READY, now);
+        write_ms_file(AA_WD_LIVE, now);
+        unlink(AA_WD_DISC);
+        unlink(AA_WD_CAR_USB_DISC);
+        unlink(AA_WD_BT_RECONN);
+        mlog("AA_WD: LIVE confirmed via %s (wifi=%lldms aoa=%lldms) -> grace cancelled",
+             source, (long long)wifi_ms, (long long)aoa_ms);
+    }
+}
+
+static void aa_wd_soft_replug_usb(void) {
+    write_sysfs_str(OTG_SWITCH_PATH, "host\n");
+    usleep(900000);
+    if (access(AA_WD_LIVE, F_OK) == 0 ||
+        access(AA_WD_CAR_USB_DISC, F_OK) == 0 ||
+        access(AA_WD_WIFI_UP, F_OK) != 0) {
+        return;
+    }
+    write_sysfs_str(OTG_SWITCH_PATH, "device\n");
+}
+
 static void aa_wd_reboot_to_menu(const char *reason) {
-    mlog("AA_WD: %s -> rebooting to V4.2 device menu", reason);
+    mlog("AA_WD: %s -> rebooting to Mazda device menu", reason);
+    set_bt_idle_flag(1);
     unlink(NEXT_AA_FLAG);
     unlink(TARGET_MAC_PATH);
     unlink("/usr/data/property/persist.suding.connect.type");
@@ -793,53 +864,182 @@ static void *aa_watchdog_thread(void *arg) {
     int64_t boot_ms = now_mono_ms();
     int ever_live = 0;
     int64_t last_disc_logged = 0;
+    int64_t last_car_disc_kicked = 0;
+    int64_t last_replug_wifi_ms = 0;
 
-    mlog("AA_WD: parent watchdog started (pid=%d, grace=12s/20s, init_timeout=60s)", (int)getpid());
+    mlog("AA_WD: parent watchdog started (pid=%d, car_usb=2s, wifi_grace=8s, usb_stall=12s/25s, init=60s)",
+         (int)getpid());
 
     while (1) {
         usleep(500000);
         int64_t now = now_mono_ms();
 
+        /* 1. True live AA: both phone Wi-Fi TCP AND car USB AOA confirmed */
         if (access(AA_WD_LIVE, F_OK) == 0) {
             ever_live = 1;
             continue;
         }
 
-        int64_t disc_ms = 0;
-        if (read_ms_file(AA_WD_DISC, &disc_ms) == 0 && disc_ms > 0) {
-            int64_t grace_ms = 12000;
-            int64_t bt_ms = 0;
-            if (read_ms_file(AA_WD_BT_RECONN, &bt_ms) == 0 && bt_ms >= disc_ms) {
-                grace_ms = 20000;
+        /* 2. Strategy B (Branch 1): Car USB dropped while AOA was active (ignition OFF / unplug) */
+        int64_t car_disc_ms = 0;
+        if (read_ms_file(AA_WD_CAR_USB_DISC, &car_disc_ms) == 0 && car_disc_ms > 0) {
+            if (car_disc_ms != last_car_disc_kicked) {
+                last_car_disc_kicked = car_disc_ms;
+                set_bt_idle_flag(1);
+                unlink(TARGET_MAC_PATH);
+                disassoc_wifi_stas();
+                mlog("AA_WD: car USB disconnected at %lldms -> BT silenced + Wi-Fi STA kicked, menu reboot in 2s",
+                     (long long)car_disc_ms);
             }
-            if (disc_ms != last_disc_logged) {
-                last_disc_logged = disc_ms;
-                mlog("AA_WD: tracking disconnect at %lldms (grace=%lldms)",
-                     (long long)disc_ms, (long long)grace_ms);
-            }
-            if (now - disc_ms >= grace_ms) {
+            if (now - car_disc_ms >= 2000) {
                 if (access(AA_WD_LIVE, F_OK) == 0) {
                     ever_live = 1;
                     continue;
                 }
-                aa_wd_reboot_to_menu("AA stayed disconnected past grace");
+                disassoc_wifi_stas();
+                aa_wd_reboot_to_menu("Car USB disconnected (ignition off)");
                 sleep(5);
                 continue;
             }
             continue;
         }
 
+        /* 3. Problem 1 Fix: Phone Wi-Fi connected (state=2), awaiting car USB AOA enumeration */
+        int64_t wifi_ms = 0;
+        if (read_ms_file(AA_WD_WIFI_UP, &wifi_ms) == 0 && wifi_ms > 0 &&
+            access(AA_WD_USB_READY, F_OK) != 0) {
+            int64_t disc_ms = 0;
+            if (read_ms_file(AA_WD_DISC, &disc_ms) == 0 && disc_ms > 0 && wifi_ms >= disc_ms) {
+                /* Phone reconnected Wi-Fi during 8s grace window: allow 6s for car MTP->AOA switch */
+                int64_t deadline = disc_ms + 8000;
+                if (wifi_ms + 6000 > deadline) deadline = wifi_ms + 6000;
+                if (now >= deadline) {
+                    if (access(AA_WD_LIVE, F_OK) == 0) {
+                        ever_live = 1;
+                        continue;
+                    }
+                    set_bt_idle_flag(1);
+                    disassoc_wifi_stas();
+                    aa_wd_reboot_to_menu("Wi-Fi reconnected in grace but car USB AOA did not come up");
+                    sleep(5);
+                    continue;
+                }
+                continue;
+            }
+
+            if (now - wifi_ms >= 12000 && last_replug_wifi_ms != wifi_ms) {
+                last_replug_wifi_ms = wifi_ms;
+                mlog("AA_WD: Wi-Fi up 12s without car USB AOA -> soft USB re-plug (host -> device)");
+                aa_wd_soft_replug_usb();
+                continue;
+            }
+            if (now - wifi_ms >= 25000) {
+                if (access(AA_WD_LIVE, F_OK) == 0) {
+                    ever_live = 1;
+                    continue;
+                }
+                set_bt_idle_flag(1);
+                disassoc_wifi_stas();
+                aa_wd_reboot_to_menu("AA Wi-Fi up 25s but car USB AOA never enumerated");
+                sleep(5);
+                continue;
+            }
+            continue;
+        }
+
+        /* 4. Strategy B (Branch 2): Pure Wi-Fi disconnect -> 8s passive reconnect grace (no BT auto-dial) */
+        int64_t disc_ms = 0;
+        if (read_ms_file(AA_WD_DISC, &disc_ms) == 0 && disc_ms > 0) {
+            const int64_t grace_ms = 8000;
+            if (disc_ms != last_disc_logged) {
+                last_disc_logged = disc_ms;
+                mlog("AA_WD: pure Wi-Fi disconnect at %lldms -> 8s passive grace (BT auto-dial blocked)",
+                     (long long)disc_ms);
+            }
+            if (now - disc_ms >= grace_ms) {
+                if (access(AA_WD_LIVE, F_OK) == 0) {
+                    ever_live = 1;
+                    continue;
+                }
+                set_bt_idle_flag(1);
+                disassoc_wifi_stas();
+                aa_wd_reboot_to_menu("AA Wi-Fi stayed disconnected past 8s grace");
+                sleep(5);
+                continue;
+            }
+            continue;
+        }
+
+        /* 5. Cold-boot safety net: if AA never reached true live within 60s, return to menu */
         if (!ever_live && (now - boot_ms >= 60000)) {
             if (access(AA_WD_LIVE, F_OK) == 0) {
                 ever_live = 1;
                 continue;
             }
+            set_bt_idle_flag(1);
+            disassoc_wifi_stas();
             aa_wd_reboot_to_menu("AA never connected within 60s");
             sleep(5);
             continue;
         }
     }
     return NULL;
+}
+
+void _ZN17AoaServicePrivate9aoaNotifyEb(void *self, bool ok) {
+    if (!g_real_aoa_notify) {
+        g_real_aoa_notify = (AoaNotifyFn)dlsym(RTLD_NEXT, "_ZN17AoaServicePrivate9aoaNotifyEb");
+    }
+    if (g_aa_mode && g_op_mode != MODE_AA_ONLY) {
+        int64_t now = now_mono_ms();
+        if (ok) {
+            write_ms_file(AA_WD_AOA_OK, now);
+            mlog("AA_WD: AoaServicePrivate::aoaNotify(true) at %lldms", (long long)now);
+            aa_wd_try_promote_live(now, "aoaNotify(true)");
+        } else if (access(AA_WD_USB_READY, F_OK) == 0 && access(AA_WD_DISC, F_OK) != 0) {
+            unlink(AA_WD_LIVE);
+            unlink(AA_WD_WIFI_UP);
+            unlink(AA_WD_USB_READY);
+            unlink(AA_WD_AOA_OK);
+            unlink(TARGET_MAC_PATH);
+            set_bt_idle_flag(1);
+            write_ms_file(AA_WD_CAR_USB_DISC, now);
+            write_ms_file(AA_WD_DISC, now);
+            write_ms_file(AA_WD_EVER_DISC, now);
+            mlog("AA_WD: AoaServicePrivate::aoaNotify(false) while active -> car USB off, BT silenced");
+        }
+    }
+    if (g_real_aoa_notify) {
+        g_real_aoa_notify(self, ok);
+    }
+}
+
+void _ZN17AoaServicePrivate13ueventMsgProcEPKc(void *self, const char *msg) {
+    if (!g_real_aoa_uevent) {
+        g_real_aoa_uevent = (AoaUeventFn)dlsym(RTLD_NEXT, "_ZN17AoaServicePrivate13ueventMsgProcEPKc");
+    }
+    if (g_aa_mode && g_op_mode != MODE_AA_ONLY && msg) {
+        if (strstr(msg, "USB_STATE=DISCONNECTED") != NULL) {
+            /* Classify as car USB disconnect (ignition OFF / unplug) ONLY when live AOA
+             * was already active and FakeAuto has not already initiated Wi-Fi teardown. */
+            if (access(AA_WD_USB_READY, F_OK) == 0 && access(AA_WD_DISC, F_OK) != 0) {
+                int64_t now = now_mono_ms();
+                unlink(AA_WD_LIVE);
+                unlink(AA_WD_WIFI_UP);
+                unlink(AA_WD_USB_READY);
+                unlink(AA_WD_AOA_OK);
+                unlink(TARGET_MAC_PATH);
+                set_bt_idle_flag(1);
+                write_ms_file(AA_WD_CAR_USB_DISC, now);
+                write_ms_file(AA_WD_DISC, now);
+                write_ms_file(AA_WD_EVER_DISC, now);
+                mlog("AA_WD: USB_STATE=DISCONNECTED while AOA active -> car USB off (ignition off), BT silenced");
+            }
+        }
+    }
+    if (g_real_aoa_uevent) {
+        g_real_aoa_uevent(self, msg);
+    }
 }
 
 int switch_board_mode(int board, int mode) {
@@ -850,12 +1050,24 @@ int switch_board_mode(int board, int mode) {
         uintptr_t ra = (uintptr_t)__builtin_return_address(0);
         if (ra >= ADDR_SD_FAKE_AUTO_EXIT_LO && ra < ADDR_SD_FAKE_AUTO_EXIT_HI) {
             int64_t now = now_mono_ms();
+            /* Strategy B: always suppress active BT auto-dial after AA disconnect */
+            set_bt_idle_flag(1);
             unlink(AA_WD_LIVE);
+            unlink(AA_WD_WIFI_UP);
+            unlink(AA_WD_USB_READY);
+            unlink(AA_WD_AOA_OK);
             unlink(TARGET_MAC_PATH);
-            write_ms_file(AA_WD_DISC, now);
-            write_ms_file(AA_WD_EVER_DISC, now);
-            mlog("AA_WD: AA disconnected (switch_board_mode from 0x%08x) -> 8s grace & iPhone unlocked",
-                 (unsigned)ra);
+            if (access(AA_WD_CAR_USB_DISC, F_OK) != 0) {
+                /* Do not reset an already-running 8s Wi-Fi grace timer on flapping reconnects */
+                if (access(AA_WD_DISC, F_OK) != 0) {
+                    write_ms_file(AA_WD_DISC, now);
+                }
+                write_ms_file(AA_WD_EVER_DISC, now);
+                mlog("AA_WD: AA disconnected via FakeAuto (0x%08x) -> 8s passive Wi-Fi grace (BT auto-dial blocked)",
+                     (unsigned)ra);
+            } else {
+                mlog("AA_WD: FakeAuto exit confirmed after car USB off (0x%08x)", (unsigned)ra);
+            }
         }
     }
     if (!g_real_switch_board) return -1;
@@ -940,6 +1152,14 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
         g_real_bt_msg_proc = (BtMsgProcFn)dlsym(RTLD_NEXT, "_ZN16BtServicePrivate7msgProcEPKc");
     }
     if ((MENU_LIVE() || g_aa_mode) && msg) {
+        /* Hard gate after car USB disconnect (ignition OFF): refuse any stray BT AA session while rebooting */
+        if (g_aa_mode && g_op_mode != MODE_AA_ONLY && access(AA_WD_CAR_USB_DISC, F_OK) == 0) {
+            if (strncmp(msg, "JH", 2) == 0 || strncmp(msg, "AA", 2) == 0 ||
+                strncmp(msg, "SI", 2) == 0 || strncmp(msg, "IB", 2) == 0) {
+                mlog("AA_WD: blocked BT [%.20s] after car USB off", msg);
+                return;
+            }
+        }
         /* Hard gate: while menu is in quiet ST_IDLE (or ST_DELETE_CONFIRM), block ALL incoming phone sessions! */
         if (MENU_LIVE() && (g_state == ST_IDLE || g_state == ST_DELETE_CONFIRM)) {
             if (strncmp(msg, "IA", 2) == 0) {
@@ -1148,13 +1368,25 @@ int prop_set_int(const char *key, int val) {
     if (g_aa_mode && g_op_mode != MODE_AA_ONLY && key && strcmp(key, "sys.auto.connect.state") == 0) {
         int64_t now = now_mono_ms();
         if (val == 2) {
-            write_ms_file(AA_WD_LIVE, now);
-            unlink(AA_WD_DISC);
-            mlog("AA_WD: live AA connected (sys.auto.connect.state=2) -> grace timer cancelled");
+            if (access(AA_WD_CAR_USB_DISC, F_OK) != 0) {
+                write_ms_file(AA_WD_WIFI_UP, now);
+                mlog("AA_WD: phone Wi-Fi connected (sys.auto.connect.state=2) -> awaiting car USB AOA");
+                aa_wd_try_promote_live(now, "state=2");
+            }
         } else if (val == 1) {
-            if (access(AA_WD_DISC, F_OK) == 0) {
-                write_ms_file(AA_WD_BT_RECONN, now);
-                mlog("AA_WD: Android BT reconnecting during grace -> extending grace to 15s");
+            mlog("AA_WD: Android BT connecting (sys.auto.connect.state=1)");
+        } else if (val == 0) {
+            if ((access(AA_WD_LIVE, F_OK) == 0 || access(AA_WD_WIFI_UP, F_OK) == 0) &&
+                access(AA_WD_DISC, F_OK) != 0) {
+                set_bt_idle_flag(1);
+                unlink(AA_WD_LIVE);
+                unlink(AA_WD_WIFI_UP);
+                unlink(AA_WD_USB_READY);
+                unlink(AA_WD_AOA_OK);
+                unlink(TARGET_MAC_PATH);
+                write_ms_file(AA_WD_DISC, now);
+                write_ms_file(AA_WD_EVER_DISC, now);
+                mlog("AA_WD: sys.auto.connect.state=0 -> clearing live state, 8s passive grace");
             }
         }
     }
@@ -1246,6 +1478,19 @@ int _Z12send_commandPKc(const char *cmd) {
     }
     if (!g_real_send_cmd) return -1;
 
+    if (g_aa_mode && g_op_mode != MODE_AA_ONLY && cmd) {
+        if (access(AA_WD_CAR_USB_DISC, F_OK) == 0) {
+            if (strncmp(cmd, "AT#P1", 5) == 0 || strncmp(cmd, "AT#CC", 5) == 0) {
+                mlog("AA_WD: suppressed %.5s after car USB disconnect (ignition off)", cmd);
+                return 0;
+            }
+        } else if (access(AA_WD_DISC, F_OK) == 0) {
+            if (strncmp(cmd, "AT#CC", 5) == 0) {
+                mlog("AA_WD: suppressed AT#CC during 8s Wi-Fi passive grace");
+                return 0;
+            }
+        }
+    }
     if (MENU_LIVE() && g_state == ST_IDLE && cmd) {
         if (strncmp(cmd, "AT#CC", 5) == 0 || strncmp(cmd, "AT#P1", 5) == 0) {
             mlog("BT gate: suppressed %.5s while waiting on menu", cmd);
@@ -1392,14 +1637,13 @@ static void *commit_worker(void *arg) {
         mlog("COMMIT TIMEOUT: [%s] did not enter live session -> returning to idle with hint", mac);
         set_bt_idle_flag(1);
         unlink(TARGET_MAC_PATH);
+        if (unlink(NEXT_AA_FLAG) == 0) sync();
         if (g_commit_gen == my_gen) send_bt_raw("AT#CD\r\n");
         usleep(150000);
         if (g_commit_gen == my_gen) send_bt_raw("AT#P0\r\n");
     }
     return NULL;
 }
-
-static void disassoc_wifi_stas(void);
 
 typedef struct {
     char     mac[16];
@@ -1626,6 +1870,7 @@ static void *cancel_bt_worker(void *arg) {
     uint32_t my_gen = (uint32_t)(uintptr_t)arg;
     set_bt_idle_flag(1);
     unlink(TARGET_MAC_PATH);
+    if (unlink(NEXT_AA_FLAG) == 0) sync();
     send_bt_raw("AT#CD\r\n");
     usleep(120000);
     if (MENU_LIVE() && g_commit_gen == my_gen && g_state == ST_IDLE) {
@@ -2771,6 +3016,7 @@ static void mazda_menu_init(void) {
     }
 
     ensure_cond_monotonic();
+    ensure_log_symlink();
     load_dongle_config();
 
     int lt = read_link_type_file();
@@ -2778,10 +3024,7 @@ static void mazda_menu_init(void) {
         g_active = 0;
         g_aa_mode = 1;
         set_bt_idle_flag(0);
-        unlink(AA_WD_LIVE);
-        unlink(AA_WD_DISC);
-        unlink(AA_WD_EVER_DISC);
-        unlink(AA_WD_BT_RECONN);
+        aa_wd_clear_all_files();
         if (g_op_mode == MODE_AA_ONLY) {
             mlog("libmazda_menu V4.5: mode=aa_only (link_type=%d) -> AA Watchdog DISABLED", lt);
             return;
