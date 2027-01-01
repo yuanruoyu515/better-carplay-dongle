@@ -9,34 +9,51 @@ import AppKit
 //   2. build/assets/rx350_font.bin   — Antialiased 4-bit glyph atlas (ASCII + Kana + GB2312 L1 CJK)
 //
 // Optional CLI flags:
-//   --ssid "Lexus-wireless"         Bluetooth / Wi-Fi label shown under the brand emblem
+//   --ssid "Lexus-wireless"          Bluetooth / Wi-Fi label shown under the brand emblem
 //   --logo "assets/lexus_emblem.png" Brand emblem image (PNG/SVG)
-//   --crop-ratio 0.60               Top-fraction crop (0.60 strips wordmark in lexus_emblem.png; use 1.0 for standalone icon)
-//   --out "build/assets"            Output directory
+//   --crop-ratio 0.60                Top-fraction crop (0.60 strips wordmark in lexus_emblem.png; use 1.0 for standalone icon)
+//   --lang zh                        On-car menu UI language: "zh" (default) or "en"
+//   --no-cjk                         Omit GB2312 CJK glyphs from font atlas (saves ~500 KiB JFFS2 space; CJK device names render as '?')
+//   --out "build/assets"             Output directory
 
 var btSsid = "Lexus-wireless"
 var logoRelPath = "assets/lexus_emblem.png"
 var cropRatio = 0.60
+var uiLang = "zh"
+var includeCjk = true
 var outRelDir = "build/assets"
+
+func requireArg(_ flag: String, at idx: Int) -> String {
+    guard idx + 1 < CommandLine.arguments.count else {
+        fatalError("Missing value for flag \(flag)")
+    }
+    return CommandLine.arguments[idx + 1]
+}
 
 var argIdx = 1
 while argIdx < CommandLine.arguments.count {
     let a = CommandLine.arguments[argIdx]
-    if a == "--ssid", argIdx + 1 < CommandLine.arguments.count {
-        btSsid = CommandLine.arguments[argIdx + 1]
-        argIdx += 2
-    } else if a == "--logo", argIdx + 1 < CommandLine.arguments.count {
-        logoRelPath = CommandLine.arguments[argIdx + 1]
-        argIdx += 2
-    } else if a == "--crop-ratio", argIdx + 1 < CommandLine.arguments.count {
-        cropRatio = Double(CommandLine.arguments[argIdx + 1]) ?? 1.0
-        argIdx += 2
-    } else if a == "--out", argIdx + 1 < CommandLine.arguments.count {
-        outRelDir = CommandLine.arguments[argIdx + 1]
-        argIdx += 2
-    } else {
-        argIdx += 1
+    switch a {
+    case "--ssid":
+        btSsid = requireArg(a, at: argIdx); argIdx += 2
+    case "--logo":
+        logoRelPath = requireArg(a, at: argIdx); argIdx += 2
+    case "--crop-ratio":
+        let raw = requireArg(a, at: argIdx)
+        guard let v = Double(raw), v > 0.0, v <= 1.0 else { fatalError("Invalid --crop-ratio '\(raw)'") }
+        cropRatio = v; argIdx += 2
+    case "--lang":
+        uiLang = requireArg(a, at: argIdx).lowercased(); argIdx += 2
+    case "--no-cjk":
+        includeCjk = false; argIdx += 1
+    case "--out":
+        outRelDir = requireArg(a, at: argIdx); argIdx += 2
+    default:
+        fatalError("Unknown argument: \(a)")
     }
+}
+guard uiLang == "zh" || uiLang == "en" else {
+    fatalError("Unsupported --lang '\(uiLang)' (supported: zh, en)")
 }
 
 let baseDir = FileManager.default.currentDirectoryPath
@@ -269,14 +286,19 @@ sprites.append((42, 42, renderRGBA(w: 42, h: 42) { drawFlipped($0, aaIcon, rect:
 sprites.append((36, 36, renderRGBA(w: 36, h: 36) { drawFlipped($0, aaIcon, rect: CGRect(x: 0, y: 0, width: 36, height: 36)) }))
 sprites.append((36, 36, renderPlusSprite(size: 36)))
 sprites.append((32, 32, renderPlusSprite(size: 32)))
-sprites.append(renderTextSprite("连接其他设备", size: 20.5, weight: .medium, tracking: -0.25))
-sprites.append(renderTextSprite("等待新设备配对", size: 21.0, weight: .semibold, tracking: -0.25))
-sprites.append(renderTextSprite("未找到设备", size: 14.5, weight: .regular, tracking: 0.0))
+let lblAddNew  = (uiLang == "en") ? "Connect Other Device" : "连接其他设备"
+let lblPairing = (uiLang == "en") ? "Waiting for Pairing"  : "等待新设备配对"
+let lblTimeout = (uiLang == "en") ? "Not Found"            : "未找到设备"
+let lblDelete  = (uiLang == "en") ? "Tap to Remove"        : "再点移除"
+
+sprites.append(renderTextSprite(lblAddNew, size: 20.5, weight: .medium, tracking: -0.25))
+sprites.append(renderTextSprite(lblPairing, size: 21.0, weight: .semibold, tracking: -0.25))
+sprites.append(renderTextSprite(lblTimeout, size: 14.5, weight: .regular, tracking: 0.0))
 sprites.append(renderTextSprite("CarPlay", size: 26.0, weight: .semibold, tracking: -0.6))
 sprites.append(renderTextSprite("Android Auto", size: 26.0, weight: .semibold, tracking: -0.6))
 sprites.append((54, 54, renderRGBA(w: 54, h: 54) { drawFlipped($0, cpIcon, rect: CGRect(x: 0, y: 0, width: 54, height: 54)) }))
 sprites.append((50, 50, renderRGBA(w: 50, h: 50) { drawFlipped($0, aaIcon, rect: CGRect(x: 0, y: 0, width: 50, height: 50)) }))
-sprites.append(renderTextSprite("再点移除", size: 15.5, weight: .medium, tracking: 0.0, color: NSColor(calibratedRed: 1.0, green: 69.0/255.0, blue: 58.0/255.0, alpha: 1.0)))
+sprites.append(renderTextSprite(lblDelete, size: 15.5, weight: .medium, tracking: 0.0, color: NSColor(calibratedRed: 1.0, green: 69.0/255.0, blue: 58.0/255.0, alpha: 1.0)))
 sprites.append((4, 4, [UInt8](repeating: 0, count: 64))) // slot 17 reserved (RX2 uses direct Lexus logo tap)
 
 var assetData = Data()
@@ -308,7 +330,7 @@ for s in sprites {
 }
 let assetPath = outDir + "/rx350_assets.bin"
 try! assetData.write(to: URL(fileURLWithPath: assetPath))
-print("Wrote \(assetPath): \(assetData.count) bytes (\(sprites.count) sprites)")
+print("Wrote \(assetPath): \(assetData.count) bytes (\(sprites.count) sprites, lang=\(uiLang), ssid=\(btSsid))")
 
 // Build rx350_font.bin (4-bit antialiased SF Pro + PingFang SC atlas)
 var cpSet = Set<UInt32>()
@@ -319,13 +341,15 @@ for c in 0x3041...0x3096 { cpSet.insert(UInt32(c)) }
 for c in 0x30A1...0x30FA { cpSet.insert(UInt32(c)) }
 for c in 0xFF01...0xFF5E { cpSet.insert(UInt32(c)) }
 
-let gbEnc = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
-for row in 0xB0...0xD7 {
-    for col in 0xA1...0xFE {
-        if row == 0xD7 && col >= 0xFA { continue }
-        let bytes: [UInt8] = [UInt8(row), UInt8(col)]
-        if let s = String(bytes: bytes, encoding: gbEnc), let scalar = s.unicodeScalars.first {
-            cpSet.insert(scalar.value)
+if includeCjk {
+    let gbEnc = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+    for row in 0xB0...0xD7 {
+        for col in 0xA1...0xFE {
+            if row == 0xD7 && col >= 0xFA { continue }
+            let bytes: [UInt8] = [UInt8(row), UInt8(col)]
+            if let s = String(bytes: bytes, encoding: gbEnc), let scalar = s.unicodeScalars.first {
+                cpSet.insert(scalar.value)
+            }
         }
     }
 }
