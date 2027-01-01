@@ -37,7 +37,9 @@ else
 fi
 rm -f /usr/data/.next_boot_aa /tmp/.mazda_target_mac /tmp/.mazda_bt_idle \
       /usr/data/property/persist.suding.connect.type \
-      /tmp/.aa_wd_live /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc /tmp/.aa_wd_bt_reconn
+      /tmp/.aa_wd_live /tmp/.aa_wd_live_pid /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc \
+      /tmp/.aa_wd_wifi_up /tmp/.aa_wd_aoa_ok /tmp/.aa_wd_usb_ready /tmp/.aa_wd_car_usb_disc \
+      /tmp/.aa_wd_replugging /tmp/.aa_wd_flap
 setprop persist.sys.link.type 0 >/dev/null 2>&1
 printf '0' > /usr/data/property/persist.sys.link.type 2>/dev/null
 sync
