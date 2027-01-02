@@ -41,7 +41,7 @@
 
 在 [GitHub Releases (`v2.2.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 中均提供 **免装编译器的预编译套件**（自备原厂备份包即可 1 分钟打包刷入），源码分别独立归档在 `profiles/` 下：
 
-| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX4`)** | **2023 美版 Mazda CX-5 (`202603131337MZ20`)** | **2024 澳版 GWM Haval Jolion Pro (`20250327JL1`)** |
+| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX4`)** | **2023 美版 Mazda CX-5 (`202603131337MZ20`)** | **2024 澳版 GWM Haval Jolion Pro (`JL2`)** |
 | :--- | :--- | :--- | :--- |
 | **方案目录** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) | [`profiles/gwm-haval-jolion-2024-au/`](profiles/gwm-haval-jolion-2024-au/) |
 | **实车验证状态** | **真车验证通过 ✓**（多轮实车 + 独立代码盲审） | **真车验证通过 ✓**（多轮实车 + 双轮独立盲审） | **Android Auto 实车验证通过 ✓**<br>CarPlay 尚未实车验证 |
@@ -115,6 +115,8 @@
 better-carplay-dongle/
 ├── README.md                              # 简体中文首页（默认）
 ├── README.en.md                           # English documentation
+├── common/
+│   └── fw_resolve.h                       # 开机时自动定位原厂挂钩点，不依赖固件版本（三个方案共用）
 ├── profiles/
 │   ├── lexus-rx350-2021-us/               # 成熟方案 1：2021 美版 Lexus RX350 Base (RX4 / AX1800M SPI NOR)
 │   │   ├── README.md                      # 预编译包 & 源码编译速查
@@ -122,8 +124,8 @@ better-carplay-dongle/
 │   │   ├── web/                           # 暗黑后台 + 动态 IP 安全 CGI
 │   │   ├── scripts/                       # build_assets.swift, build_ota.py, flash_ota.py
 │   │   └── assets/                        # Lexus 车标与 CarPlay/AA 图标
-│   ├── gwm-haval-jolion-2024-au/          # 2024 澳版 GWM Haval Jolion Pro (JL1 / AX1800M 拆分动态库，AA 实车验证)
-│   │   ├── OFFSETS_JOLION.md              # 拆分动态库偏移对照表
+│   ├── gwm-haval-jolion-2024-au/          # 2024 澳版 GWM Haval Jolion Pro (JL2 / AX1800M SPI NOR，AA 实车验证)
+│   │   ├── OFFSETS_JOLION.md              # 202503272203CA 偏移对照表（仅供参考）
 │   │   └── src/ web/ scripts/ assets/     # 结构同 RX350 方案
 │   └── mazda-cx5-2023-us/                 # 成熟方案 2：2023 美版 Mazda CX-5 (MZ20 / AX1800 SPI NAND)
 │       ├── README.md                      # 预编译包 & 源码编译速查

@@ -11,7 +11,8 @@
  *    plus one-shot targeted AA boot handoff (/usr/data/.next_boot_aa).
  * 3. Overlays modern dark-mode Web Admin into /tmp/shttpd and swaps lighttpd safely
  *    (validates config with `lighttpd -tt` first and auto-falls back to /etc/lighttpd.conf on error!).
- * 4. Preloads /tmp/lib/libjolion_menu.so and execs /usr/data/lib/orig/sdDongle
+ * 4. Preloads /tmp/lib/libjolion_menu.so and execs /usr/data/lib/orig/sdDongle, or the dongle's own
+ *    /usr/bin/sdDongle when the package was built with --device-fw (marker file /usr/data/lib/device_fw)
  *    (basename == "sdDongle" so S32carplay_init's `pidof sdDongle` watchdog always matches).
  */
 
@@ -25,12 +26,12 @@ static void apply_boot_config(void) {
     /* Always clear stale protocol lock so menu works cleanly on boot */
     unlink("/usr/data/property/persist.suding.connect.type");
 
-    /* Expose /tmp/jolion_menu.log inside /usr/data/log via 0-byte symlink so minizip.cgi includes it */
+    /* Older builds left a symlink here. Once this firmware is removed it dangles and breaks the stock log
+     * export, so config.cgi?savelog=1 now copies the log in just before an export instead. */
     unlink("/usr/data/log/jolion_menu.log");
-    (void)symlink("/tmp/jolion_menu.log", "/usr/data/log/jolion_menu.log");
 
-    /* Report custom Jolion firmware version in sys.system.version */
-    (void)system("setprop sys.system.version \"20250327JL1\" >/dev/null 2>&1");
+    /* Report this profile's version (not the stock pack's) in sys.system.version */
+    (void)system("setprop sys.system.version \"JL2\" >/dev/null 2>&1");
 
     /* M5 fix: only apply recommended defaults ONCE on first Jolion install, preserving Web Admin edits! */
     if (access("/usr/data/.jolion_defaults_v1", F_OK) != 0) {
@@ -144,17 +145,18 @@ int main(int argc, char **argv) {
         deploy_web_admin_overlay();
     }
 
-    if (access("/usr/data/lib/orig/sdDongle", X_OK) == 0) {
+    /* The marker matters: a half-written package must never mix its libraries with the dongle's own sdDongle */
+    const char *stock = access("/usr/data/lib/device_fw", F_OK) == 0 ? "/usr/bin/sdDongle" : "/usr/data/lib/orig/sdDongle";
+    if (access(stock, X_OK) == 0) {
         if (access("/tmp/lib/libjolion_menu.so", R_OK) == 0) {
             setenv("LD_PRELOAD", "/tmp/lib/libjolion_menu.so", 1);
         } else if (access("/usr/data/lib/libjolion_menu.so", R_OK) == 0) {
             setenv("LD_PRELOAD", "/usr/data/lib/libjolion_menu.so", 1);
         }
-        execv("/usr/data/lib/orig/sdDongle", argv);
+        execv(stock, argv);
     }
 
-    /* H2 fix: clean environment before falling back to stock /usr/bin/sdDongle so libraries never mismatch!
-     * (202503272203CA has no /usr/xlib: stock libs live in /usr/lib, which the default search path covers.) */
+    /* H2 fix: clean environment before falling back to stock /usr/bin/sdDongle so libraries never mismatch! */
     unsetenv("LD_PRELOAD");
     unsetenv("LD_LIBRARY_PATH");
     execv("/usr/bin/sdDongle", argv);

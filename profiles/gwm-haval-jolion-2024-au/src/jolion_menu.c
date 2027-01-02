@@ -20,8 +20,10 @@
 
 #include "jolion_render.h"
 
+#include "fw_resolve.h"
+
 /*
- * libjolion_menu V1.0 (20250327JL1 - 2024 GWM Haval Jolion Pro (AU), 1920x720; ported from the Lexus RX350 profile)
+ * libjolion_menu V1.0 (JL2 - 2024 GWM Haval Jolion Pro (AU), 1920x720; ported from the Lexus RX350 profile)
  *   - Dynamic Multi-Device Modern Minimalist Haval Selection Menu (1920x720 @ 30fps)
  *   - Configurable Operating Modes (/usr/data/dongle_config.txt):
  *       * menu    : Dual-protocol multi-device menu with optional 5–30s boot auto-connect
@@ -66,81 +68,34 @@
 #define PROC_DIR        "/proc"
 
 /*
- * Hook targets for AX1800M protocol pack 202503272203CA.
- *
- * Unlike the monolithic 202610081657 pack (one non-PIE sdDongle with absolute addresses), this
- * pack splits sdDongle into shared libraries (libSdCarplay.so / libAirPlay.so / libCoreUtils.so),
- * so their load addresses are only known at run time. Everything exported is resolved with
- * dlsym(); the few non-exported objects are addressed as <libSdCarplay.so load base> + the file
- * offset below. See OFFSETS_JOLION.md for the disassembly proof of every value.
+ * No stock address is hardcoded: common/fw_resolve.h finds every hook point at run time, so the same
+ * binary works on any AX1800M protocol pack (checked on 202503272203CA, 202507281513CA, 202610081657).
+ * If a pack changes something the finder relies on, the menu stays off and the factory UI runs.
  */
-#define SD_EXE_FAKE_AUTO_EXIT_LO    0x0040593cu /* sdDongle FakeAutoImpl::stopAutoExtProcesss() [LO,HI) */
-#define SD_EXE_FAKE_AUTO_EXIT_HI    0x00405a6cu
-#define SD_EXE_GET_SCREEN_MODE      0x004062e0u /* fallback only; normally dlsym'd (exported by sdDongle) */
 
-/* libSdCarplay.so file offsets (anchor: exported cmdHidMsgProcExt @ 0x44d98) */
-#define SDCP_OFF_CMD_HID_PROC_EXT   0x00044d98u /* cmdHidMsgProcExt(CFDictionaryRef, char *) */
-#define SDCP_OFF_CFSTR_UUID         0x00063e74u /* CFSTR("uuid") */
-#define SDCP_OFF_CFSTR_HID_REPORT   0x00064170u /* CFSTR("hidReport") */
-#define SDCP_OFF_IS_SCALE_Y         0x0007ddecu /* int32_t[3]  (.bss) */
-#define SDCP_OFF_IS_SCALE_X         0x0007ddf8u /* int32_t[3]  (.bss) */
-#define SDCP_OFF_TOUCH_H_ARR        0x0007de04u /* int16_t[3]  (.bss) */
-#define SDCP_OFF_TOUCH_W_ARR        0x0007de14u /* int16_t[3]  (.bss) */
-#define SDCP_OFF_TS_UUID_ARR        0x0007de24u /* void*[3] CFStringRef (.bss) */
-#define SDCP_OFF_TS_TYPE_ARR        0x0007de30u /* int32_t[3]  (.bss) */
+/* Filled once in jolion_menu_init(); a missing mandatory entry -> FAIL-OPEN to factory UI */
+static FwMenu    g_sd;
+static FwVenc    g_venc_site;
+static uintptr_t g_stop_auto_lo, g_stop_auto_hi; /* FakeAutoImpl::stopAutoExtProcesss() */
 
-/* Resolved once in jolion_menu_init() by sd_resolve_addresses(); any failure -> FAIL-OPEN to factory UI */
-typedef struct {
-    uintptr_t cmd_hid_proc_ext, cf_dict_get_val, cf_dict_get_data, cf_str_cmp, cf_str_get_cstr;
-    uintptr_t cfstr_uuid, cfstr_hid_report;
-    uintptr_t is_scale_y, is_scale_x, touch_h_arr, touch_w_arr, ts_uuid_arr, ts_type_arr;
-    uintptr_t get_screen_mode, borrow_flag, borrow_ref, request_ui, ap_session_start;
-} SdAddrs;
-static SdAddrs g_sd;
-
-#define ADDR_SD_FAKE_AUTO_EXIT_LO   SD_EXE_FAKE_AUTO_EXIT_LO
-#define ADDR_SD_FAKE_AUTO_EXIT_HI   SD_EXE_FAKE_AUTO_EXIT_HI
 #define ADDR_SD_CMD_HID_PROC_EXT    g_sd.cmd_hid_proc_ext
 #define ADDR_SD_CF_DICT_GET_VAL     g_sd.cf_dict_get_val
 #define ADDR_SD_CF_DICT_GET_DATA    g_sd.cf_dict_get_data
 #define ADDR_SD_CF_STR_CMP          g_sd.cf_str_cmp
 #define ADDR_SD_CF_STR_GET_CSTR     g_sd.cf_str_get_cstr
-#define ADDR_SD_CFSTR_UUID          g_sd.cfstr_uuid
-#define ADDR_SD_CFSTR_HID_REPORT    g_sd.cfstr_hid_report
-#define ADDR_SD_IS_SCALE_Y          g_sd.is_scale_y
-#define ADDR_SD_IS_SCALE_X          g_sd.is_scale_x
-#define ADDR_SD_TOUCH_H_ARR         g_sd.touch_h_arr
-#define ADDR_SD_TOUCH_W_ARR         g_sd.touch_w_arr
-#define ADDR_SD_TS_UUID_ARR         g_sd.ts_uuid_arr
-#define ADDR_SD_TS_TYPE_ARR         g_sd.ts_type_arr
+#define ADDR_SD_CFSTR_UUID          g_sd.touch.cfstr_uuid
+#define ADDR_SD_CFSTR_HID_REPORT    g_sd.touch.cfstr_hid_report
+#define ADDR_SD_IS_SCALE_Y          g_sd.touch.is_scale_y
+#define ADDR_SD_IS_SCALE_X          g_sd.touch.is_scale_x
+#define ADDR_SD_TOUCH_H_ARR         g_sd.touch.touch_h_arr
+#define ADDR_SD_TOUCH_W_ARR         g_sd.touch.touch_w_arr
+#define ADDR_SD_TS_UUID_ARR         g_sd.touch.ts_uuid_arr
+#define ADDR_SD_TS_TYPE_ARR         g_sd.touch.ts_type_arr
 #define ADDR_SD_GET_SCREEN_MODE     g_sd.get_screen_mode /* getScreenModeFromInitMode(AirPlayModeChanges *) */
 #define ADDR_SD_BORROW_FLAG         g_sd.borrow_flag     /* screen_borrow_front_flag */
 #define ADDR_SD_BORROW_REF          g_sd.borrow_ref      /* screen_borrow_count_ref */
 #define ADDR_SD_REQUEST_UI          g_sd.request_ui      /* void AirplayClientSendCmdRequestUI(void) */
 #define ADDR_SD_AP_SESSION_START    g_sd.ap_session_start /* OSStatus AirPlayReceiverSessionStart(session, startInfo) */
-
-/* First 4 instructions of each hooked function (verified; install is skipped on any mismatch) */
-#define EXPECTED_SD_HID0            0x3c1c0004u /* lui gp, 0x4 */
-#define EXPECTED_SD_HID1            0x279cf338u /* addiu gp, gp, -0xcc8 */
-#define EXPECTED_SD_HID2            0x0399e021u /* addu gp, gp, t9 */
-#define EXPECTED_SD_HID3            0x27bdff80u /* addiu sp, sp, -128 */
-#define EXPECTED_SD_GSM0            0x8c830000u /* lw v1, 0(a0) */
-#define EXPECTED_SD_GSM1            0x24020001u /* li v0, 1 */
-#define EXPECTED_SD_GSM2            0x14620007u /* bne v1, v0, +0x28 */
-#define EXPECTED_SD_GSM3            0x24050003u /* li a1, 3 */
-#define EXPECTED_SD_AP0             0x3c1c0003u /* lui gp, 0x3 */
-#define EXPECTED_SD_AP1             0x279c5080u /* addiu gp, gp, 0x5080 */
-#define EXPECTED_SD_AP2             0x0399e021u /* addu gp, gp, t9 */
-#define EXPECTED_SD_AP3             0x8f998174u /* lw t9, -0x7e8c(gp) */
-
-/* Return offsets inside libSdCommon.so (202503272203CA) BtServicePrivate::msgProc after prop_set_int("persist.sys.link.type", ...) */
-#define LIBSD_OFF_REJECT_LINK_SET   0x0000c918u /* shared tail: jalr at 0xc910 (carplay<->auto mismatch rejects, val 0/1) */
-#define LIBSD_OFF_SWITCH_AA_SET     0x0000d094u /* jalr at 0xd08c: Android connected in CarPlay mode -> switch AA (val 1) */
-
-/* libsdvenc.so: h264_soft_new_video_encoder_handle + 0x1b8 loads &"high" for x264_param_apply_profile */
-#define VENC_PROFILE_INSN_OFF       0x1b8u
-#define VENC_PROFILE_HIGH_INSN      0x24a57f94u /* addiu a1, a1, 0x7f94 ("high")     */
-#define VENC_PROFILE_BASELINE_INSN  0x24a57f80u /* addiu a1, a1, 0x7f80 ("baseline") */
 
 /* Function pointer typedefs */
 typedef void (*ScreenCallbackFn)(void *cb, const uint8_t *data, int len, int is_sps_pps);
@@ -1053,7 +1008,12 @@ int switch_board_mode(int board, int mode) {
     }
     if (g_aa_mode && g_op_mode != MODE_AA_ONLY && board == 1 && mode == 3) {
         uintptr_t ra = (uintptr_t)__builtin_return_address(0);
-        if (ra >= ADDR_SD_FAKE_AUTO_EXIT_LO && ra < ADDR_SD_FAKE_AUTO_EXIT_HI) {
+        /* Newer firmware restarts its Android Auto process when no phone connects within 20 s, which also ends up here.
+         * Before the first session that is not a disconnect: keep the chosen phone and the full first-connection time. */
+        if (ra >= g_stop_auto_lo && ra < g_stop_auto_hi &&
+            access(AA_WD_LIVE, F_OK) != 0 && access(AA_WD_EVER_DISC, F_OK) != 0) {
+            mlog("AA_WD: Android Auto restarted before the first session -> still waiting for the phone");
+        } else if (ra >= g_stop_auto_lo && ra < g_stop_auto_hi) {
             aa_wd_mark_disconnected();
             mlog("AA_WD: AA disconnected (switch_board_mode from 0x%08x) -> 12s grace & iPhone unlocked",
                  (unsigned)ra);
@@ -1397,14 +1357,16 @@ int prop_set_int(const char *key, int val) {
             return 0;
         }
 
-        int is_sdcommon = (dli.dli_fname && strstr(dli.dli_fname, "libSdCommon") != NULL);
-        if (is_sdcommon && off == LIBSD_OFF_REJECT_LINK_SET) {
+        /* Without known call sites: while connecting to an iPhone the stock code only writes this for a wrong phone */
+        int rejected = g_sd.link.reject_n ? fw_is_reject_site(&g_sd.link, (uintptr_t)ra)
+                                             : (g_state == ST_CONNECTING_DEV && g_target_proto == PROTO_CP);
+        if (rejected) {
             mlog("BT filter: blocked link_type=%d from rejected phone path -> kicking BT", val);
             trigger_kick_wrong(g_commit_gen);
             return 0;
         }
 
-        if (val == 1 && ((is_sdcommon && off == LIBSD_OFF_SWITCH_AA_SET) || g_target_proto == PROTO_AA || g_state == ST_PAIRING)) {
+        if (val == 1 && ((g_sd.link.switch_aa_ra && (uintptr_t)ra == g_sd.link.switch_aa_ra) || g_target_proto == PROTO_AA || g_state == ST_PAIRING)) {
             char cur_mac_snap[16] = {0}, cur_name_snap[96] = {0}, tgt_snap[16] = {0};
             pthread_mutex_lock(&g_mu);
             snprintf(cur_mac_snap, sizeof(cur_mac_snap), "%s", g_cur_bt_mac);
@@ -2430,46 +2392,14 @@ static int my_sd_cmdHidMsgProcExt(void *dict, char *out_flag) {
 }
 
 /*
- * Live CarPlay iOS device name capture (hooks AirPlayReceiverSessionStart at 0x00472b90):
+ * Live CarPlay iOS device name capture (hooks AirPlayReceiverSessionStart):
  * Reads exact live clientName from inStartInfo[0] and clientDeviceID (48-bit MAC) at inSession+0xc0,
  * updating jolion_devices.txt authoritatively even if iOS BT Classic only advertised generic "iPhone".
  */
-/*
- * Copy up to cap-1 bytes of a C string from an untrusted address without ever faulting:
- * each byte is probed through a pipe write (the kernel returns EFAULT instead of raising SIGSEGV).
- * Returns the length copied, or -1 if the first byte is unreadable.
- */
-static int safe_copy_cstr(const void *src, char *dst, size_t cap) {
-    int pfd[2];
-    if (!src || cap < 2 || pipe(pfd) != 0) return -1;
-    size_t n = 0;
-    int ok = 1;
-    while (n + 1 < cap) {
-        char c;
-        if (write(pfd[1], (const char *)src + n, 1) != 1) { ok = (n > 0); break; }
-        if (read(pfd[0], &c, 1) != 1) { ok = (n > 0); break; }
-        if (c == '\0') break;
-        dst[n++] = c;
-    }
-    dst[n] = '\0';
-    close(pfd[0]);
-    close(pfd[1]);
-    return ok ? (int)n : -1;
-}
-
-static int safe_copy_bytes(const void *src, void *dst, size_t n) {
-    int pfd[2];
-    if (!src || pipe(pfd) != 0) return -1;
-    int ok = (n <= 64 && write(pfd[1], src, n) == (ssize_t)n && read(pfd[0], dst, n) == (ssize_t)n);
-    close(pfd[0]);
-    close(pfd[1]);
-    return ok ? 0 : -1;
-}
-
 static int my_sd_AirPlayReceiverSessionStart(void *inSession, const void *inStartInfo) {
     if (inSession && inStartInfo) {
         uint64_t dev_id = 0;
-        if (safe_copy_bytes((const uint8_t *)inSession + 0xc0, &dev_id, sizeof(dev_id)) != 0) {
+        if (fw_safe_copy_bytes((const uint8_t *)inSession + 0xc0, &dev_id, sizeof(dev_id)) != 0) {
             dev_id = 0; /* unreadable: fall back to the current BT MAC below */
         }
         /* TODO(car-tune): inStartInfo[0] == char *clientName is carried over from RX350 and unverified on this
@@ -2477,9 +2407,9 @@ static int my_sd_AirPlayReceiverSessionStart(void *inSession, const void *inStar
         const char *client_name_ptr = NULL;
         char client_name_buf[96];
         const char *client_name = NULL;
-        if (safe_copy_bytes(inStartInfo, &client_name_ptr, sizeof(client_name_ptr)) == 0 &&
+        if (fw_safe_copy_bytes(inStartInfo, &client_name_ptr, sizeof(client_name_ptr)) == 0 &&
             (uintptr_t)client_name_ptr >= 0x10000u &&
-            safe_copy_cstr(client_name_ptr, client_name_buf, sizeof(client_name_buf)) > 0) {
+            fw_safe_copy_cstr(client_name_ptr, client_name_buf, sizeof(client_name_buf)) > 0) {
             client_name = client_name_buf;
         }
         if (client_name && client_name[0]) {
@@ -2508,22 +2438,9 @@ static int my_sd_AirPlayReceiverSessionStart(void *inSession, const void *inStar
     return g_orig_ap_start ? g_orig_ap_start(inSession, inStartInfo) : 0;
 }
 
-static int verify_trampoline_words(uintptr_t addr, const uint32_t exp[4], const char *label) {
-    const uint32_t *fn = (const uint32_t *)addr;
-    for (int i = 0; i < 4; i++) {
-        if (fn[i] != exp[i]) {
-            mlog("%s verify failed at 0x%08X+%d: got %08X want %08X",
-                 label, (unsigned)addr, i * 4, fn[i], exp[i]);
-            return -1;
-        }
-    }
-    return 0;
-}
-
 static int install_trampoline(uintptr_t addr, void *target_fn, const char *label) {
     uint32_t *fn = (uint32_t *)addr;
-    uintptr_t page = addr & ~(uintptr_t)4095u;
-    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+    if (fw_protect(addr, 16, 1) != 0) {
         mlog("%s mprotect failed: errno=%d", label, errno);
         return -1;
     }
@@ -2536,27 +2453,25 @@ static int install_trampoline(uintptr_t addr, void *target_fn, const char *label
 #ifdef SYS_cacheflush
     syscall(SYS_cacheflush, (void *)fn, 16, 3);
 #endif
-    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    (void)fw_protect(addr, 16, 0);
     mlog("%s trampoline installed at 0x%08X -> %p", label, (unsigned)addr, target_fn);
     return 0;
 }
 
 /* Make the 8 KiB covering a hook site writable and back to R+X; no bytes are changed. */
 static int probe_writable(uintptr_t addr, const char *label) {
-    uintptr_t page = addr & ~(uintptr_t)4095u;
-    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+    if (fw_protect(addr, 16, 1) != 0) {
         mlog("%s writable pre-check failed: errno=%d", label, errno);
         return -1;
     }
-    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    (void)fw_protect(addr, 16, 0);
     return 0;
 }
 
 static int restore_site(uintptr_t addr, const uint32_t orig[4]) {
     uint32_t *fn = (uint32_t *)addr;
     if (memcmp(fn, orig, 16) == 0) return 0;
-    uintptr_t page = addr & ~(uintptr_t)4095u;
-    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+    if (fw_protect(addr, 16, 1) != 0) {
         mlog("restore_site mprotect failed at 0x%08X: errno=%d", (unsigned)addr, errno);
         return -1;
     }
@@ -2565,7 +2480,7 @@ static int restore_site(uintptr_t addr, const uint32_t orig[4]) {
 #ifdef SYS_cacheflush
     syscall(SYS_cacheflush, (void *)fn, 16, 3);
 #endif
-    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    (void)fw_protect(addr, 16, 0);
     mlog("restored original prologue at 0x%08X", (unsigned)addr);
     return 0;
 }
@@ -2627,6 +2542,7 @@ int g2d_RGB32ToYUV420Ext(void) { return -1; }
 static int rx_preflight_libsdvenc_ex(int apply_patch) {
     if (!g_venc_dl) {
         g_venc_dl = dlopen("/usr/lib/libsdvenc.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!g_venc_dl) g_venc_dl = dlopen("libsdvenc.so", RTLD_LAZY | RTLD_LOCAL);
         if (!g_venc_dl) {
             mlog("RX preflight: dlopen libsdvenc.so failed: %s", dlerror());
             return -1;
@@ -2638,23 +2554,28 @@ static int rx_preflight_libsdvenc_ex(int apply_patch) {
             mlog("RX preflight: missing libsdvenc symbols");
             return -1;
         }
+        int rc = fw_resolve_venc((uintptr_t)g_venc_new, (uintptr_t)dlsym(g_venc_dl, "h264_soft_get_video_sps_pps"),
+                                 (uintptr_t)g_venc_destroy, (uintptr_t)dlsym(g_venc_dl, "h264_soft_encode_video_frame"),
+                                 &g_venc_site);
+        if (rc != 0) mlog("RX preflight: unknown libsdvenc build (rc=%d)", rc);
     }
-    uint32_t *prof_insn = (uint32_t *)((uintptr_t)g_venc_new + VENC_PROFILE_INSN_OFF);
-    if (*prof_insn == VENC_PROFILE_HIGH_INSN) {
+    uint32_t *prof_insn = g_venc_site.insn;
+    if (!prof_insn) return -1;
+    if (*prof_insn == g_venc_site.high) {
         if (!apply_patch) return 0;
         uintptr_t page = (uintptr_t)prof_insn & ~(uintptr_t)4095u;
         if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
             mlog("RX preflight: mprotect libsdvenc failed errno=%d", errno);
             return -1;
         }
-        *prof_insn = VENC_PROFILE_BASELINE_INSN;
+        *prof_insn = g_venc_site.baseline;
         __builtin___clear_cache((char *)prof_insn, (char *)prof_insn + 4);
 #ifdef SYS_cacheflush
         syscall(SYS_cacheflush, (void *)prof_insn, 4, 3);
 #endif
         (void)mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
         mlog("RX preflight: patched libsdvenc x264 profile 'high' -> 'baseline'");
-    } else if (*prof_insn != VENC_PROFILE_BASELINE_INSN) {
+    } else if (*prof_insn != g_venc_site.baseline) {
         mlog("RX preflight: unexpected libsdvenc profile insn 0x%08x -> aborting!", *prof_insn);
         return -1;
     }
@@ -3510,56 +3431,6 @@ void _ZN12ScreenRecord8resetFpsEi(void *self, int fps) {
     (void)self; (void)fps;
 }
 
-/*
- * Resolve every stock hook target for this protocol pack. Exported symbols come from dlsym();
- * non-exported libSdCarplay.so data is <load base> + file offset. Returns -1 (FAIL-OPEN) if any
- * mandatory piece cannot be proven to be the expected library, so a mismatched pack never gets hooked.
- */
-static int sd_resolve_addresses(void) {
-    memset(&g_sd, 0, sizeof(g_sd));
-    g_sd.cmd_hid_proc_ext = (uintptr_t)dlsym(RTLD_DEFAULT, "cmdHidMsgProcExt");
-    Dl_info di;
-    memset(&di, 0, sizeof(di));
-    if (!g_sd.cmd_hid_proc_ext || !dladdr((void *)g_sd.cmd_hid_proc_ext, &di) || !di.dli_fbase ||
-        !di.dli_fname || !strstr(di.dli_fname, "libSdCarplay")) {
-        mlog("sd_resolve: cmdHidMsgProcExt not found in libSdCarplay.so (fname=%s)", di.dli_fname ? di.dli_fname : "?");
-        return -1;
-    }
-    uintptr_t base = (uintptr_t)di.dli_fbase;
-    if (g_sd.cmd_hid_proc_ext - base != SDCP_OFF_CMD_HID_PROC_EXT) {
-        mlog("sd_resolve: libSdCarplay anchor mismatch (cmdHidMsgProcExt at +0x%x, want +0x%x) -> wrong protocol pack",
-             (unsigned)(g_sd.cmd_hid_proc_ext - base), (unsigned)SDCP_OFF_CMD_HID_PROC_EXT);
-        return -1;
-    }
-    g_sd.cfstr_uuid       = base + SDCP_OFF_CFSTR_UUID;
-    g_sd.cfstr_hid_report = base + SDCP_OFF_CFSTR_HID_REPORT;
-    g_sd.is_scale_y       = base + SDCP_OFF_IS_SCALE_Y;
-    g_sd.is_scale_x       = base + SDCP_OFF_IS_SCALE_X;
-    g_sd.touch_h_arr      = base + SDCP_OFF_TOUCH_H_ARR;
-    g_sd.touch_w_arr      = base + SDCP_OFF_TOUCH_W_ARR;
-    g_sd.ts_uuid_arr      = base + SDCP_OFF_TS_UUID_ARR;
-    g_sd.ts_type_arr      = base + SDCP_OFF_TS_TYPE_ARR;
-
-    g_sd.cf_dict_get_val  = (uintptr_t)dlsym(RTLD_DEFAULT, "CFDictionaryGetValue");
-    g_sd.cf_dict_get_data = (uintptr_t)dlsym(RTLD_DEFAULT, "CFDictionaryGetData");
-    g_sd.cf_str_cmp       = (uintptr_t)dlsym(RTLD_DEFAULT, "CFStringCompare");
-    g_sd.cf_str_get_cstr  = (uintptr_t)dlsym(RTLD_DEFAULT, "CFStringGetCString");
-    g_sd.get_screen_mode  = (uintptr_t)dlsym(RTLD_DEFAULT, "_Z25getScreenModeFromInitModeP18AirPlayModeChanges");
-    if (!g_sd.get_screen_mode) g_sd.get_screen_mode = SD_EXE_GET_SCREEN_MODE;
-    g_sd.borrow_flag      = (uintptr_t)dlsym(RTLD_DEFAULT, "screen_borrow_front_flag");
-    g_sd.borrow_ref       = (uintptr_t)dlsym(RTLD_DEFAULT, "screen_borrow_count_ref");
-    g_sd.request_ui       = (uintptr_t)dlsym(RTLD_DEFAULT, "AirplayClientSendCmdRequestUI");
-    g_sd.ap_session_start = (uintptr_t)dlsym(RTLD_DEFAULT, "AirPlayReceiverSessionStart"); /* optional */
-    if (!g_sd.cf_dict_get_val || !g_sd.cf_dict_get_data || !g_sd.cf_str_cmp || !g_sd.cf_str_get_cstr ||
-        !g_sd.borrow_flag || !g_sd.borrow_ref || !g_sd.request_ui) {
-        mlog("sd_resolve: missing exported symbol (CF*=%p/%p/%p/%p borrow=%p/%p ui=%p)",
-             (void *)g_sd.cf_dict_get_val, (void *)g_sd.cf_dict_get_data, (void *)g_sd.cf_str_cmp,
-             (void *)g_sd.cf_str_get_cstr, (void *)g_sd.borrow_flag, (void *)g_sd.borrow_ref, (void *)g_sd.request_ui);
-        return -1;
-    }
-    return 0;
-}
-
 __attribute__((constructor))
 static void jolion_menu_init(void) {
     char exe[256] = {0};
@@ -3587,6 +3458,9 @@ static void jolion_menu_init(void) {
             mlog("libjolion_menu V1.0: mode=aa_only (link_type=%d) -> AA Watchdog DISABLED", lt);
             return;
         }
+        if (fw_resolve_stop_auto(&g_stop_auto_lo, &g_stop_auto_hi) != 0) {
+            mlog("fw: stopAutoExtProcesss not found; Android Auto end is still detected from AT#P1");
+        }
         mlog("libjolion_menu V1.0: sdDongle link_type=%d (live AA mode) -> AA Watchdog ACTIVE", lt);
         pthread_t th;
         if (pthread_create(&th, NULL, aa_watchdog_thread, NULL) == 0) {
@@ -3610,13 +3484,17 @@ static void jolion_menu_init(void) {
         return;
     }
 
-    if (sd_resolve_addresses() != 0) {
-        mlog("libjolion_menu V1.0: stock hook targets not resolved -> FAIL-OPEN to factory UI");
+    const char *missing = fw_resolve_menu(&g_sd, 1);
+    if (missing) {
+        mlog("libjolion_menu V1.0: %s not recognised in this firmware -> FAIL-OPEN to factory UI", missing);
         rx_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
         return;
     }
+
+    mlog("fw: resolved hid=%p touch=%p link=%d/%d gsm=%p (0 = that extra is off)", (void *)g_sd.cmd_hid_proc_ext,
+         (void *)g_sd.touch.is_scale_y, g_sd.link.reject_n, g_sd.link.switch_aa_ra != 0, (void *)g_sd.get_screen_mode);
 
     /* H1 fix + AirPlay live-name stub: build relocated prologue stubs in one RX page */
     uint32_t *stubs = (uint32_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
@@ -3628,72 +3506,37 @@ static void jolion_menu_init(void) {
         set_bt_idle_flag(0);
         return;
     }
-    {
-        /* Stub 0: cmdHidMsgProcExt prologue (4 insns) relocated with $t9 = original entry so the PIC
-         * $gp setup stays valid, then resume at original + 0x10 */
-        uint32_t hid_orig = (uint32_t)ADDR_SD_CMD_HID_PROC_EXT;
-        uint32_t hid_resume = hid_orig + 0x10u;
-        uint32_t *hid_stub = &stubs[0];
-        hid_stub[0] = 0x3c190000u | (hid_orig >> 16);            /* lui   t9, hi(orig) */
-        hid_stub[1] = 0x37390000u | (hid_orig & 0xffffu);        /* ori   t9, t9, lo(orig) */
-        hid_stub[2] = EXPECTED_SD_HID0;                          /* lui   gp, 0x4 */
-        hid_stub[3] = EXPECTED_SD_HID1;                          /* addiu gp, gp, -0xcc8 */
-        hid_stub[4] = EXPECTED_SD_HID2;                          /* addu  gp, gp, t9 */
-        hid_stub[5] = EXPECTED_SD_HID3;                          /* addiu sp, sp, -128 */
-        hid_stub[6] = 0x3c190000u | (hid_resume >> 16);          /* lui   t9, hi(resume) */
-        hid_stub[7] = 0x37390000u | (hid_resume & 0xffffu);      /* ori   t9, t9, lo(resume) */
-        hid_stub[8] = 0x03200008u;                               /* jr    t9 */
-        hid_stub[9] = 0x00000000u;                               /* nop */
-
-        /* Stub 1: AirPlayReceiverSessionStart prologue (resume via dead $v0, preserving the $t9 loaded by the 4th insn) */
-        if (ADDR_SD_AP_SESSION_START) {
-            uint32_t ap_orig = (uint32_t)ADDR_SD_AP_SESSION_START;
-            uint32_t ap_resume = ap_orig + 0x10u;
-            uint32_t *ap_stub = &stubs[16];
-            ap_stub[0] = 0x3c190000u | (ap_orig >> 16);          /* lui   t9, hi(orig) */
-            ap_stub[1] = 0x37390000u | (ap_orig & 0xffffu);      /* ori   t9, t9, lo(orig) */
-            ap_stub[2] = EXPECTED_SD_AP0;                        /* lui   gp, 0x3 */
-            ap_stub[3] = EXPECTED_SD_AP1;                        /* addiu gp, gp, 0x5080 */
-            ap_stub[4] = EXPECTED_SD_AP2;                        /* addu  gp, gp, t9 */
-            ap_stub[5] = EXPECTED_SD_AP3;                        /* lw    t9, -0x7e8c(gp) */
-            ap_stub[6] = 0x3c020000u | (ap_resume >> 16);        /* lui   v0, hi(resume) */
-            ap_stub[7] = 0x34420000u | (ap_resume & 0xffffu);    /* ori   v0, v0, lo(resume) */
-            ap_stub[8] = 0x00400008u;                            /* jr    v0 */
-            ap_stub[9] = 0x00000000u;                            /* nop */
-            g_orig_ap_start = (OrigApStartFn)ap_stub;
-        }
-
-        __builtin___clear_cache((char *)stubs, (char *)stubs + 128);
+    int hid_stub_n = fw_make_stub(&stubs[0], ADDR_SD_CMD_HID_PROC_EXT, fw_sym_size(ADDR_SD_CMD_HID_PROC_EXT));
+    int ap_stub_n  = ADDR_SD_AP_SESSION_START
+                   ? fw_make_stub(&stubs[FW_STUB_WORDS], ADDR_SD_AP_SESSION_START, fw_sym_size(ADDR_SD_AP_SESSION_START)) : -1;
+    __builtin___clear_cache((char *)stubs, (char *)stubs + 128);
 #ifdef SYS_cacheflush
-        syscall(SYS_cacheflush, (void *)stubs, 128, 3);
+    syscall(SYS_cacheflush, (void *)stubs, 128, 3);
 #endif
-        (void)mprotect(stubs, 4096, PROT_READ | PROT_EXEC);
-        g_orig_cmd_hid  = (OrigCmdHidFn)hid_stub;
-    }
+    (void)mprotect(stubs, 4096, PROT_READ | PROT_EXEC);
+    if (hid_stub_n > 0) g_orig_cmd_hid = (OrigCmdHidFn)&stubs[0];
+    if (ap_stub_n > 0) g_orig_ap_start = (OrigApStartFn)&stubs[FW_STUB_WORDS];
 
-    static const uint32_t exp_hid[4] = { EXPECTED_SD_HID0, EXPECTED_SD_HID1, EXPECTED_SD_HID2, EXPECTED_SD_HID3 };
-    static const uint32_t exp_gsm[4] = { EXPECTED_SD_GSM0, EXPECTED_SD_GSM1, EXPECTED_SD_GSM2, EXPECTED_SD_GSM3 };
-    static const uint32_t exp_ap[4]  = { EXPECTED_SD_AP0,  EXPECTED_SD_AP1,  EXPECTED_SD_AP2,  EXPECTED_SD_AP3  };
     /* Pre-check that EVERY target page can be made writable before patching any of them, so a partial
      * install (HID patched, ForceDisplay not) can never leave the HID hook active while failing open. */
-    int sites_ok = (verify_trampoline_words(ADDR_SD_CMD_HID_PROC_EXT, exp_hid, "sdDongle HID") == 0 &&
-                    verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") == 0 &&
+    int sites_ok = (hid_stub_n > 0 &&
                     probe_writable(ADDR_SD_CMD_HID_PROC_EXT, "sdDongle HID") == 0 &&
-                    probe_writable(ADDR_SD_GET_SCREEN_MODE, "sdDongle ForceDisplay") == 0);
+                    (!ADDR_SD_GET_SCREEN_MODE || probe_writable(ADDR_SD_GET_SCREEN_MODE, "sdDongle ForceDisplay") == 0));
     uint32_t saved_hid[4], saved_gsm[4];
     if (sites_ok) {
         memcpy(saved_hid, (const void *)ADDR_SD_CMD_HID_PROC_EXT, sizeof(saved_hid));
-        memcpy(saved_gsm, (const void *)ADDR_SD_GET_SCREEN_MODE, sizeof(saved_gsm));
+        if (ADDR_SD_GET_SCREEN_MODE) memcpy(saved_gsm, (const void *)ADDR_SD_GET_SCREEN_MODE, sizeof(saved_gsm));
     }
     if (!sites_ok ||
         install_trampoline(ADDR_SD_CMD_HID_PROC_EXT, (void *)my_sd_cmdHidMsgProcExt, "sdDongle HID") != 0 ||
-        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0 ||
+        (ADDR_SD_GET_SCREEN_MODE &&
+         install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0) ||
         rx_preflight_libsdvenc_ex(1) != 0) {
         int hid_restored = 1;
         if (sites_ok) {
             /* Belt and braces: restore any site already patched. */
             hid_restored = (restore_site(ADDR_SD_CMD_HID_PROC_EXT, saved_hid) == 0);
-            (void)restore_site(ADDR_SD_GET_SCREEN_MODE, saved_gsm);
+            if (ADDR_SD_GET_SCREEN_MODE) (void)restore_site(ADDR_SD_GET_SCREEN_MODE, saved_gsm);
         }
         g_menu_failed = 1;
         mlog("libjolion_menu V1.0: trampoline/encoder install failed -> FAIL-OPEN to factory UI");
@@ -3710,8 +3553,7 @@ static void jolion_menu_init(void) {
     }
 
     /* Optional, default OFF (config ap_name_sync=1): hook AirPlayReceiverSessionStart for live iOS device name sync */
-    if (g_ap_name_sync && g_orig_ap_start &&
-        verify_trampoline_words(ADDR_SD_AP_SESSION_START, exp_ap, "sdDongle AirPlayStart") == 0) {
+    if (g_ap_name_sync && g_orig_ap_start) {
         (void)install_trampoline(ADDR_SD_AP_SESSION_START, (void *)my_sd_AirPlayReceiverSessionStart, "sdDongle AirPlayStart");
     }
 
@@ -3731,6 +3573,6 @@ static void jolion_menu_init(void) {
     }
 
     reload_menu_rows_safe();
-    mlog("libjolion_menu V1.0: ACTIVE in %s (Jolion 1920x720 20250327JL1 mode=%s autoconn=%ds rows=%d)",
+    mlog("libjolion_menu V1.0: ACTIVE in %s (Jolion 1920x720 JL2 mode=%s autoconn=%ds rows=%d)",
          exe, op_mode_name(g_op_mode), g_autoconn_delay_s, g_row_count);
 }

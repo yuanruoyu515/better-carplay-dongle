@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """
 Reproducible AX1800M / 2024 GWM Haval Jolion Pro (AU) OTA Packer (.tar).
-Reads your local copy of the stock AX1800M protocol pack 202503272203CA (either an
-update tar, or the rootfs directory extracted from the dongle's firmware; never
-redistributed in this repository), verifies factory binary MD5s, bundles
+Uses the protocol software already on the dongle (--device-fw, no stock files needed), or
+bundles your local copy of a stock AX1800M protocol pack (either an update tar, or the rootfs
+directory extracted from the dongle's firmware; never redistributed in this repository).
+Any pack version works: the hooks find their targets at run time. Packs
 libjolion_name.so, libjolion_menu.so, launchers, 1920x720 assets, and the modern dark-mode
 Web Admin into a reproducible USTAR tar that extracts cleanly into
 /usr/data/lib/ via stock submition.cgi (zero kernel/rootfs flash modification).
 
-Usage (stock update tar):
+Usage (whatever firmware the dongle has):
+  python3 scripts/build_ota.py --device-fw ...
+
+Usage (bundle a stock update tar):
   python3 scripts/build_ota.py \
-    --stock-tar factory/ax_202503272203CA.bin \
+    --stock-tar factory/ax_202610081657.bin \
     --mips-dir build/mips \
     --assets-dir build/assets \
     --web-dir web \
-    --out build/JOLION_JL1_menu.bin
+    --out build/JOLION_JL2_menu.bin
 
 Usage (extracted stock rootfs; the stock libraries live in usr/lib, sdDongle in usr/bin):
   python3 scripts/build_ota.py --stock-dir /path/to/stock-rootfs ...
@@ -30,14 +34,11 @@ import zlib
 FIXED_MTIME = 1760000000
 MAX_JFFS2_EST_BYTES = 1850 * 1024  # Safe cap inside 3.4 MiB /usr/data JFFS2 partition
 
-PINNED_STOCK_MD5 = {
-    "sdDongle":       "18dd6da0356e3cef1b1c9db3c845e6f4",
-    "libSdCommon.so": "ea64bcfeb4f5afb891f40a7f81c10d7c",
-}
-
-# Not bundled: runs from the read-only rootfs. Checked in --stock-dir mode because the hook offsets live in it.
-ROOTFS_ONLY_MD5 = {
-    "libSdCarplay.so": "213188f6a4cbe761e3e1930bd92323a4",
+# Packs the hook finder has been checked on, by (sdDongle, libSdCommon.so) MD5. Others are allowed.
+CHECKED_PACKS = {
+    ("18dd6da0356e3cef1b1c9db3c845e6f4", "ea64bcfeb4f5afb891f40a7f81c10d7c"): "202503272203CA",
+    ("1ea798b31bbc0d0d1e0f0e1aecb1ea60", "399b73692ff9749bee9216de045d59d0"): "202507281513CA",
+    ("e5bf9f9cc8d2704d41593494e8c20a8a", "19ec14add97c537e63d345e8ad1c0b0b"): "202610081657",
 }
 
 STOCK_LIBS = [
@@ -178,30 +179,16 @@ def collect_stock_dir(stock_root: str, dst_dir: str):
         print(f"  stock {name:18s} <- {rel_src} (md5={md5_file(out_path)})")
 
 
-def verify_rootfs_only_libs(stock_root: str):
-    root_real = os.path.realpath(stock_root)
-    for name, exp in ROOTFS_ONLY_MD5.items():
-        for rel in ("usr/lib", "usr/xlib", "lib", ""):
-            real = _resolve_in_root(root_real, os.path.join(root_real, rel, name))
-            if real:
-                got = md5_file(real)
-                assert got == exp, f"Factory {name} MD5 mismatch: got {got}, want {exp}."
-                print(f"Pinned rootfs library MD5 check PASSED ({name})!")
-                break
-        else:
-            print(f"WARNING: {name} not found in --stock-dir; its offsets are only checked at run time.")
-
-
 def main():
     ap = argparse.ArgumentParser(description="Pack AX1800M / Jolion protocol OTA tar")
     src_grp = ap.add_mutually_exclusive_group(required=True)
+    src_grp.add_argument("--device-fw", action="store_true", help="Bundle no stock files; run the protocol software already on the dongle")
     src_grp.add_argument("--stock-tar", help="Path to your stock AX1800M protocol .bin (tar archive)")
     src_grp.add_argument("--stock-dir", help="Path to an extracted stock rootfs directory (contains usr/lib/*.so and usr/bin/sdDongle)")
     ap.add_argument("--mips-dir", default="build/mips", help="Directory containing compiled MIPS binaries")
     ap.add_argument("--assets-dir", default="build/assets", help="Directory containing jolion_assets.bin & jolion_font.bin")
     ap.add_argument("--web-dir", default="web", help="Directory containing index.html, devices.cgi, return_menu.cgi")
-    ap.add_argument("--out", default="build/JOLION_JL1_menu.bin", help="Output OTA tar path")
-    ap.add_argument("--skip-md5", action="store_true", help="Skip strict factory MD5 check (only for porting to another stock build)")
+    ap.add_argument("--out", default="build/JOLION_JL2_menu.bin", help="Output OTA tar path")
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="jolion_ota_") as tmp:
@@ -213,31 +200,38 @@ def main():
 
         if args.stock_tar:
             safe_extract_stock_tar(args.stock_tar, stock_dir)
-        else:
+        elif args.stock_dir:
             collect_stock_dir(args.stock_dir, stock_dir)
 
-        for name in STOCK_LIBS + ["sdDongle"]:
+        for name in [] if args.device_fw else STOCK_LIBS + ["sdDongle"]:
             p = os.path.join(stock_dir, name)
             assert os.path.exists(p), f"Missing {name} inside {args.stock_tar or args.stock_dir}"
             verify_mips32_elf(p)
 
-        if not args.skip_md5:
-            for name, exp in PINNED_STOCK_MD5.items():
-                got = md5_file(os.path.join(stock_dir, name))
-                assert got == exp, (
-                    f"Factory {name} MD5 mismatch: got {got}, want {exp}. "
-                    f"Use --skip-md5 only after verifying offsets for your build!"
-                )
-            print("Pinned factory binary MD5 check PASSED (sdDongle, libSdCommon.so)!")
-            if args.stock_dir:
-                verify_rootfs_only_libs(args.stock_dir)
+        if not args.device_fw:
+            key = tuple(md5_file(os.path.join(stock_dir, n)) for n in ("sdDongle", "libSdCommon.so"))
+            if key in CHECKED_PACKS:
+                print(f"Stock pack {CHECKED_PACKS[key]}: checked")
+            else:
+                print("NOTE: this stock pack has not been checked before. The hooks look for their targets at start; if one "
+                      "is missing the factory UI runs instead (see /tmp/jolion_menu.log, lines starting with 'fw:').")
+
+        # A thin sdDongle also loads libSdCarplay.so and others from the dongle's read-only system: versions must match
+        if not args.device_fw and b"libSdCarplay.so\0" in open(os.path.join(stock_dir, "sdDongle"), "rb").read():
+            print("NOTE: this pack only contains part of the protocol software. Use it only on a dongle that came with "
+                  "the same version, or build with --device-fw instead.")
 
         # 1. Stock protocol libraries + pristine orig/sdDongle
-        for lib in STOCK_LIBS:
-            shutil.copy2(os.path.join(stock_dir, lib), os.path.join(stage_dir, lib))
-            os.chmod(os.path.join(stage_dir, lib), 0o755)
-        shutil.copy2(os.path.join(stock_dir, "sdDongle"), os.path.join(stage_dir, "orig", "sdDongle"))
-        os.chmod(os.path.join(stage_dir, "orig", "sdDongle"), 0o755)
+        if not args.device_fw:
+            for lib in STOCK_LIBS:
+                shutil.copy2(os.path.join(stock_dir, lib), os.path.join(stage_dir, lib))
+                os.chmod(os.path.join(stage_dir, lib), 0o755)
+            shutil.copy2(os.path.join(stock_dir, "sdDongle"), os.path.join(stage_dir, "orig", "sdDongle"))
+            os.chmod(os.path.join(stage_dir, "orig", "sdDongle"), 0o755)
+        if args.device_fw:
+            os.rmdir(os.path.join(stage_dir, "orig"))
+            with open(os.path.join(stage_dir, "device_fw"), "w") as f:
+                f.write("run the dongle's own /usr/bin/sdDongle\n")
 
         # 2. Custom MIPS32r2 libraries & launchers
         for bin_name in ("libjolion_name.so", "libjolion_menu.so", "sdDongle", "sdsdk"):
@@ -282,7 +276,9 @@ def main():
             "web/devices.cgi",
             "web/return_menu.cgi",
             "web/config.cgi",
+            "device_fw",
         ]
+        order = [rel for rel in order if os.path.exists(os.path.join(stage_dir, rel))]
 
         staged_files = [os.path.join(stage_dir, rel) for rel in order if os.path.isfile(os.path.join(stage_dir, rel))]
         jffs2_est = estimate_jffs2_bytes(staged_files)
@@ -303,7 +299,7 @@ def main():
                     ti.mode = 0o755
                     tf.addfile(ti)
                 else:
-                    ti.mode = 0o644 if rel.endswith((".bin", ".html")) else 0o755
+                    ti.mode = 0o644 if rel.endswith((".bin", ".html", "device_fw")) else 0o755
                     with open(full, "rb") as f:
                         tf.addfile(ti, f)
 

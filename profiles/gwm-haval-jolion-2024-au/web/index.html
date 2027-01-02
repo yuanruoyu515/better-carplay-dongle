@@ -1483,9 +1483,10 @@ dialog::backdrop {
   $('carGps').addEventListener('change', saveGeneralProps);
 
   // Maintenance actions
-  $('btnExportLogs').addEventListener('click', () => {
+  $('btnExportLogs').addEventListener('click', async () => {
     const id = 'jolion_' + Date.now();
     showToast('Packaging logs, the download starts in a few seconds…', 6000, true);
+    try { await request('/cgi-bin/config.cgi?savelog=1', { cache: 'no-store' }); } catch { /* export the rest anyway */ }
     const a = document.createElement('a');
     a.href = `/cgi-bin/minizip.cgi?logID=${encodeURIComponent(id)}&`;
     a.download = `${id}.zip`;

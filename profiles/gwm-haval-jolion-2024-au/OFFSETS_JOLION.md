@@ -1,5 +1,9 @@
 # Offset map: Lexus `202610081657` -> Jolion pack `202503272203CA`
 
+> **Reference only.** Since JL2 the sources contain none of these values: [`common/fw_resolve.h`](../../common/fw_resolve.h)
+> finds every hook point at run time. This table is the proof of what it must find on `202503272203CA`, and a starting
+> point if a future pack is not recognised. Names such as `EXPECTED_*` and `sd_resolve_addresses()` refer to JL1.
+
 Every hook constant the Lexus profile hardcodes, re-found by disassembling the **stock `202503272203CA` rootfs**
 (platform `AX1800M`, custom `suding`; ELF32 MIPS32r2 little-endian). All values are file offsets / virtual
 addresses read straight from the stock binaries; nothing is guessed. Disassembly: `llvm-objdump -d`, symbols:

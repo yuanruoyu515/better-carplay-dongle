@@ -12,17 +12,20 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "fw_resolve.h"
+
 /*
- * Preloaded on /usr/bin/sdsdk only (Jolion AX1800M pack 202503272203CA — sdsdk MD5 204d90211c98266ee72a7de75726dcce).
+ * Preloaded on /usr/bin/sdsdk only. The places to patch are found at run time (common/fw_resolve.h), so this
+ * works with any sdsdk build; anything not found is logged and left alone.
  * 1. Prevents sdsdk from appending the 4-hex-char MAC suffix to "Haval-wireless",
  *    so BOTH Bluetooth device name and Wi-Fi SSID are cleanly "Haval-wireless".
- * 2. Patches sdsdk's HCI_Write_Class_of_Device (0x0c24) at 0x00417d90 from
+ * 2. Patches sdsdk's HCI_Write_Class_of_Device (0x0c24) from
  *    0x240408 (Hands-Free) -> 0x240420 (AUDIO_VIDEO_CAR_AUDIO) so Android displays
  *    a Car icon in Bluetooth settings.
- * 3. Hooks sdsdk's AT#CC handler (0x00410e88) and hfp_auto_connect callback (0x004102ac):
+ * 3. Hooks sdsdk's AT#CC handler and hfp_auto_connect callback:
  *    - When /tmp/.jolion_bt_idle exists, suppresses outbound auto-connect and cancels timer.
  *    - When /tmp/.jolion_target_mac contains a 12-hex-char MAC, invokes sdsdk's native
- *      do_connect_device (0x00412d80) directly to that paired device.
+ *      do_connect_device directly to that paired device.
  */
 
 #define LOG_PATH                "/tmp/jolion_menu.log"
@@ -31,19 +34,9 @@
 #define TARGET_MAC_PATH         "/tmp/.jolion_target_mac"
 #define BT_IDLE_FLAG_PATH       "/tmp/.jolion_bt_idle"
 
-#define ADDR_SDSDK_COD_LI       0x00417d90u
-#define EXPECTED_COD_INSN       0x24020008u /* li v0, 0x08 (Hands-Free) */
 #define PATCHED_COD_INSN        0x24020020u /* li v0, 0x20 (Car Audio -> CoD 0x240420) */
 
-/* Force HCI_Remote_Name_Request (0x0419) on every BT reconnect even when sd.db has a cached name */
-#define ADDR_SDSDK_NAME_SKIP    0x0040ead4u
-#define EXPECTED_NAME_SKIP      0x1040001fu /* beqz $v0, 0x40eb54 */
-#define PATCHED_NAME_SKIP       0x1000001fu /* b    0x40eb54 (always refresh remote BT name) */
-
-#define ADDR_SDSDK_CANCEL_TIMER 0x00410648u /* void cancel_autoconn_timer(void) */
-#define ADDR_SDSDK_CONNECT_MAC  0x00412d80u /* int do_connect_device(const char *mac12, int len) */
-#define ADDR_SDSDK_AT_CC        0x00410e88u /* void at_cc_handler(void) */
-#define ADDR_SDSDK_HFP_AUTOCONN 0x004102acu /* void hfp_auto_conn_cb(void *arg) */
+static FwSdsdk g_sdk;
 
 typedef void (*CancelTimerFn)(void);
 typedef int  (*ConnectByMacFn)(const char *mac12, int len);
@@ -97,7 +90,7 @@ static int read_target_mac(char out13[13]) {
 }
 
 static void my_at_cc_handler(void) {
-    CancelTimerFn cancel_timer = (CancelTimerFn)ADDR_SDSDK_CANCEL_TIMER;
+    CancelTimerFn cancel_timer = (CancelTimerFn)g_sdk.cancel_timer;
     if (access(BT_IDLE_FLAG_PATH, F_OK) == 0) {
         cancel_timer();
         nlog("AT#CC suppressed (menu in quiet ST_IDLE)");
@@ -109,7 +102,7 @@ static void my_at_cc_handler(void) {
         char logbuf[96];
         snprintf(logbuf, sizeof(logbuf), "AT#CC -> targeted BT connect [%s]", s_mac);
         nlog(logbuf);
-        ConnectByMacFn fn = (ConnectByMacFn)ADDR_SDSDK_CONNECT_MAC;
+        ConnectByMacFn fn = (ConnectByMacFn)g_sdk.connect_mac;
         fn(s_mac, 12);
         return;
     }
@@ -119,7 +112,7 @@ static void my_at_cc_handler(void) {
 }
 
 static void my_hfp_autoconn_handler(void *arg) {
-    CancelTimerFn cancel_timer = (CancelTimerFn)ADDR_SDSDK_CANCEL_TIMER;
+    CancelTimerFn cancel_timer = (CancelTimerFn)g_sdk.cancel_timer;
     if (access(BT_IDLE_FLAG_PATH, F_OK) == 0) {
         cancel_timer();
         nlog("hfp_autoconn suppressed (menu in quiet ST_IDLE)");
@@ -131,7 +124,7 @@ static void my_hfp_autoconn_handler(void *arg) {
         char logbuf[96];
         snprintf(logbuf, sizeof(logbuf), "hfp_autoconn -> targeted BT connect [%s]", s_mac);
         nlog(logbuf);
-        ConnectByMacFn fn = (ConnectByMacFn)ADDR_SDSDK_CONNECT_MAC;
+        ConnectByMacFn fn = (ConnectByMacFn)g_sdk.connect_mac;
         fn(s_mac, 12);
         return;
     }
@@ -140,82 +133,67 @@ static void my_hfp_autoconn_handler(void *arg) {
     }
 }
 
-static int install_jmp_trampoline(uintptr_t addr, const uint32_t *exp, int exp_cnt, void *target_fn, const char *label) {
-    uint32_t *fn = (uint32_t *)addr;
-    for (int i = 0; i < exp_cnt; i++) {
-        if (fn[i] != exp[i]) {
-            char buf[128];
-            snprintf(buf, sizeof(buf), "%s skipped at 0x%08X+%d: got %08X want %08X",
-                     label, (unsigned)addr, i * 4, fn[i], exp[i]);
-            nlog(buf);
-            return -1;
-        }
+static void patch_word(uintptr_t addr, uint32_t word, const char *label) {
+    char buf[128];
+    if (!addr) {
+        snprintf(buf, sizeof(buf), "%s: not found in this sdsdk build, skipped", label);
+    } else if (fw_protect(addr, 4, 1) != 0) {
+        snprintf(buf, sizeof(buf), "%s: mprotect failed errno=%d", label, errno);
+    } else {
+        *(uint32_t *)addr = word;
+        flush_icache((void *)addr, 4);
+        (void)fw_protect(addr, 4, 0);
+        snprintf(buf, sizeof(buf), "%s: patched at 0x%08x", label, (unsigned)addr);
     }
-    uintptr_t page = addr & ~(uintptr_t)4095u;
-    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-        char buf[96];
-        snprintf(buf, sizeof(buf), "%s mprotect failed errno=%d", label, errno);
+    nlog(buf);
+}
+
+static int install_jump(uintptr_t addr, void *target_fn, const char *label) {
+    char buf[128];
+    uint32_t *fn = (uint32_t *)addr;
+    uint32_t target = (uint32_t)(uintptr_t)target_fn;
+    if (fw_protect(addr, 16, 1) != 0) {
+        snprintf(buf, sizeof(buf), "%s: mprotect failed errno=%d", label, errno);
         nlog(buf);
         return -1;
     }
-    uint32_t target = (uint32_t)(uintptr_t)target_fn;
-    fn[0] = 0x3c190000u | ((target >> 16) & 0xffffu); /* lui $t9, hi */
-    fn[1] = 0x37390000u | (target & 0xffffu);         /* ori $t9, $t9, lo */
-    fn[2] = 0x03200008u;                              /* jr  $t9 */
-    fn[3] = 0x00000000u;                              /* nop */
+    fn[0] = 0x3c190000u | (target >> 16);     /* lui $t9, hi */
+    fn[1] = 0x37390000u | (target & 0xffffu); /* ori $t9, $t9, lo */
+    fn[2] = 0x03200008u;                      /* jr  $t9 */
+    fn[3] = 0x00000000u;                      /* nop */
     flush_icache(fn, 16);
-    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    (void)fw_protect(addr, 16, 0);
+    snprintf(buf, sizeof(buf), "%s: hooked at 0x%08x", label, (unsigned)addr);
+    nlog(buf);
     return 0;
 }
 
 static void install_bt_connect_hooks(void) {
+    /* Both handlers need to stop the timer and dial a given phone; one without the other would misbehave */
+    if (!g_sdk.cancel_timer || !g_sdk.connect_mac || !g_sdk.at_cc || !g_sdk.hfp_autoconn) {
+        char buf[160];
+        snprintf(buf, sizeof(buf), "targeted connect: not found in this sdsdk build (%x/%x/%x/%x), stock auto-connect stays",
+                 (unsigned)g_sdk.cancel_timer, (unsigned)g_sdk.connect_mac, (unsigned)g_sdk.at_cc, (unsigned)g_sdk.hfp_autoconn);
+        nlog(buf);
+        return;
+    }
     uint32_t *stubs = (uint32_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (stubs == MAP_FAILED) {
         nlog("mmap RWX stubs failed");
         return;
     }
-
-    /* Stub 0: original AT#CC prologue (0x410e88..0x410e98) using absolute jalr 0x410648 -> resume 0x410e9c */
-    uint32_t *s_cc = &stubs[0];
-    s_cc[0]  = 0x27bdffd0u; /* addiu sp, sp, -48 */
-    s_cc[1]  = 0xafb00028u; /* sw    s0, 40(sp) */
-    s_cc[2]  = 0xafbf002cu; /* sw    ra, 44(sp) */
-    s_cc[3]  = 0x3c190041u; /* lui   t9, 0x0041 */
-    s_cc[4]  = 0x37390648u; /* ori   t9, t9, 0x0648 (cancel_autoconn_timer) */
-    s_cc[5]  = 0x0320f809u; /* jalr  t9 */
-    s_cc[6]  = 0x3c10004cu; /* lui   s0, 0x4c (delay slot!) */
-    s_cc[7]  = 0x3c190041u; /* lui   t9, 0x0041 */
-    s_cc[8]  = 0x37390e9cu; /* ori   t9, t9, 0x0e9c (AT_CC + 0x14) */
-    s_cc[9]  = 0x03200008u; /* jr    t9 */
-    s_cc[10] = 0x00000000u; /* nop */
-
-    /* Stub 1: original hfp_auto_conn prologue (0x4102ac..0x4102b8) -> resume 0x4102bc */
-    uint32_t *s_auto = &stubs[16];
-    s_auto[0] = 0x27bdffd8u; /* addiu sp, sp, -40 */
-    s_auto[1] = 0xafb00018u; /* sw    s0, 24(sp) */
-    s_auto[2] = 0x3c10004cu; /* lui   s0, 0x4c */
-    s_auto[3] = 0x8e020c44u; /* lw    v0, 3140(s0) */
-    s_auto[4] = 0x3c190041u; /* lui   t9, 0x0041 */
-    s_auto[5] = 0x373902bcu; /* ori   t9, t9, 0x02bc (HFP_AUTOCONN + 0x10) */
-    s_auto[6] = 0x03200008u; /* jr    t9 */
-    s_auto[7] = 0x00000000u; /* nop */
-
+    if (fw_make_stub(&stubs[0], g_sdk.at_cc, 64) < 0 || fw_make_stub(&stubs[FW_STUB_WORDS], g_sdk.hfp_autoconn, 64) < 0) {
+        nlog("targeted connect: handler prologue cannot be moved, stock auto-connect stays");
+        munmap(stubs, 4096);
+        return;
+    }
     flush_icache(stubs, 128);
     (void)mprotect(stubs, 4096, PROT_READ | PROT_EXEC);
-    g_orig_at_cc    = (OrigAtCcFn)s_cc;
-    g_orig_hfp_auto = (OrigHfpAutoFn)s_auto;
-
-    static const uint32_t exp_cc[5]   = { 0x27bdffd0u, 0xafb00028u, 0xafbf002cu, 0x0c104192u, 0x3c10004cu };
-    static const uint32_t exp_auto[4] = { 0x27bdffd8u, 0xafb00018u, 0x3c10004cu, 0x8e020c44u };
-    if (install_jmp_trampoline(ADDR_SDSDK_AT_CC, exp_cc, 5,
-                               (void *)my_at_cc_handler, "sdsdk AT#CC") == 0) {
-        nlog("installed AT#CC targeted-connect hook at 0x00410e88");
-    }
-    if (install_jmp_trampoline(ADDR_SDSDK_HFP_AUTOCONN, exp_auto, 4,
-                               (void *)my_hfp_autoconn_handler, "sdsdk hfp_autoconn") == 0) {
-        nlog("installed hfp_autoconn targeted-connect hook at 0x004102ac");
-    }
+    g_orig_at_cc    = (OrigAtCcFn)&stubs[0];
+    g_orig_hfp_auto = (OrigHfpAutoFn)&stubs[FW_STUB_WORDS];
+    (void)install_jump(g_sdk.at_cc, (void *)my_at_cc_handler, "AT#CC");
+    (void)install_jump(g_sdk.hfp_autoconn, (void *)my_hfp_autoconn_handler, "hfp_autoconn");
 }
 
 char *strcat(char *dst, const char *src) {
@@ -241,30 +219,10 @@ static void jolion_name_init(void) {
         return;
     }
 
-    /* 1. Patch CoD to Car Audio (0x240420) */
-    uint32_t *insn = (uint32_t *)ADDR_SDSDK_COD_LI;
-    if (*insn == EXPECTED_COD_INSN) {
-        uintptr_t page = (uintptr_t)insn & ~(uintptr_t)4095u;
-        if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
-            *insn = PATCHED_COD_INSN;
-            flush_icache(insn, 4);
-            (void)mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
-            nlog("patched sdsdk CoD at 0x00417d90: 0x240408 -> 0x240420 (Car Audio)");
-        }
-    }
-
-    /* 2. Patch 0x0040ead4 so sdsdk refreshes remote BT name via HCI 0x0419 on every reconnect */
-    uint32_t *name_insn = (uint32_t *)ADDR_SDSDK_NAME_SKIP;
-    if (*name_insn == EXPECTED_NAME_SKIP) {
-        uintptr_t page = (uintptr_t)name_insn & ~(uintptr_t)4095u;
-        if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) == 0) {
-            *name_insn = PATCHED_NAME_SKIP;
-            flush_icache(name_insn, 4);
-            (void)mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
-            nlog("patched sdsdk remote-name refresh at 0x0040ead4: beqz -> b (live BT name sync)");
-        }
-    }
-
-    /* 3. Install targeted MAC connect hooks */
+    fw_resolve_sdsdk(&g_sdk);
+    patch_word(g_sdk.cod_insn, PATCHED_COD_INSN, "Class of Device -> Car Audio (0x240420)");
+    /* beqz -> b: refresh the phone's Bluetooth name (HCI 0x0419) on every reconnect */
+    patch_word(g_sdk.name_skip_insn,
+               g_sdk.name_skip_insn ? 0x10000000u | (*(uint32_t *)g_sdk.name_skip_insn & 0xffffu) : 0, "remote name refresh");
     install_bt_connect_hooks();
 }

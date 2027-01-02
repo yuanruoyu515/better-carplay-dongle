@@ -20,6 +20,10 @@ read_cfg() {
 read_cfg
 
 if [ "$REQUEST_METHOD" = "GET" ]; then
+  # The menu log lives in RAM; put a copy where minizip.cgi collects logs
+  case "&${QUERY_STRING}&" in
+    *"&savelog=1&"*) [ -s /tmp/jolion_menu.log ] && cp /tmp/jolion_menu.log /usr/data/log/jolion_menu.log 2>/dev/null ;;
+  esac
   printf "Content-Type: application/json\r\nCache-Control: no-store, no-cache, must-revalidate, max-age=0\r\nPragma: no-cache\r\nExpires: 0\r\n\r\n"
   printf '{"mode":"%s","autoconn_delay":%s}\n' "$CUR_MODE" "$CUR_DELAY"
   exit 0

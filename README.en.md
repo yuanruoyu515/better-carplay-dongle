@@ -41,7 +41,7 @@ The project now ships **two mature, real-car-verified drop-in vehicle profiles**
 
 Prebuilt release kits (no Zig or Swift toolchain required — just supply your own stock backup and pack/flash in 1 minute) are published under [GitHub Releases (`v2.2.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases):
 
-| Comparison | **2021 US Lexus RX350 Base (`20261008RX4`)** | **2023 US Mazda CX-5 (`202603131337MZ20`)** | **2024 AU GWM Haval Jolion Pro (`20250327JL1`)** |
+| Comparison | **2021 US Lexus RX350 Base (`20261008RX4`)** | **2023 US Mazda CX-5 (`202603131337MZ20`)** | **2024 AU GWM Haval Jolion Pro (`JL2`)** |
 | :--- | :--- | :--- | :--- |
 | **Profile Directory** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) | [`profiles/gwm-haval-jolion-2024-au/`](profiles/gwm-haval-jolion-2024-au/) |
 | **Real-Car Status** | **Real-Car Verified ✓** (+ independent blind audit) | **Real-Car Verified ✓** (+ dual independent blind audits) | **Android Auto car-tested ✓**<br>CarPlay not yet car-tested |

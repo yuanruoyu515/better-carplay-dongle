@@ -1,4 +1,4 @@
-# 2024 GWM Haval Jolion Pro (AU) profile (`20250327JL1`)
+# 2024 GWM Haval Jolion Pro (AU) profile (`JL2`)
 
 Drop-in profile for the **Haval Jolion Pro 2024 (Australia)**: Harman `GWMV2HH` head unit, `1920x720` touchscreen,
 on a Boyi / Suding **`AX1800M` SPI NOR** adapter (Ingenic X1600 + AIC8800D80, `platform:AX1800M` / `custom:suding`,
@@ -7,15 +7,28 @@ default hotspot `smartBox-XXXX`, default admin page `192.168.1.101` (some units 
 
 > **Status: Android Auto car-tested (2024 Haval Jolion Pro, AU).** From the on-device menu, tapping a saved phone restarts
 > the dongle into Android Auto, which connects and projects; the menu and touch work too. Android Auto only mode also works.
-> CarPlay has not been car-tested. Every hook offset is re-derived from the stock firmware (see
-> [`OFFSETS_JOLION.md`](OFFSETS_JOLION.md)); items that can only be settled in the car are marked `TODO(car-tune)` in the
-> sources. Please report results for other `AX1800M` packs via a PR or issue.
+> CarPlay has not been car-tested. Items that can only be settled in the car are marked `TODO(car-tune)` in the sources.
 >
-> **Not yet car-tested:** the automatic return to the menu after Android Auto ends, and the live status text.
+> **Not yet car-tested:** the automatic return to the menu after Android Auto ends, the live status text, and any pack
+> other than `202503272203CA`.
 
-Target protocol pack: stock `202503272203CA`. This profile is ported from the
-[Lexus RX350 profile](../lexus-rx350-2021-us/) (pack `202610081657`); the on-device menu logic is the same, but this
-pack splits `sdDongle` into shared libraries, so hook addresses are resolved at run time (see below).
+This profile is ported from the [Lexus RX350 profile](../lexus-rx350-2021-us/); the on-device menu logic is the same.
+
+## Supported stock firmware
+
+No firmware address is hardcoded. At start-up [`common/fw_resolve.h`](../../common/fw_resolve.h) finds each hook point by
+exported name or by what the stock code does, so the same binaries run on any `AX1800M` protocol pack that still works
+the same way inside.
+
+| Protocol pack | Layout | Checked |
+|---|---|---|
+| `202503272203CA` | thin `sdDongle` + `libSd*.so` | dongle, emulator; Android Auto car-tested with the earlier JL1 build |
+| `202507281513CA` | thin `sdDongle` + `libSd*.so` | emulator |
+| `202610081657` | one large `sdDongle` | dongle, emulator |
+
+On a pack it does not know, each hook point must be found exactly once. If a required one is missing, the factory UI runs
+instead of the menu; if an optional one is missing, only that feature is off. `/tmp/jolion_menu.log` (in the log export)
+says which, on the lines starting with `fw:`.
 
 ## What you get over the stock adapter firmware
 
@@ -42,8 +55,6 @@ pack splits `sdDongle` into shared libraries, so hook addresses are resolved at 
 | Area | RX350 | Jolion |
 |---|---|---|
 | Screen | 800x480 | 1920x720 (`jolion_render.h`: `RX_W/RX_H`, layout scaled 1.45x, frame cache 32, pre-encoded while idle) |
-| Hook targets | absolute addresses in one non-PIE `sdDongle` | resolved at run time in `libSdCarplay.so` / `libAirPlay.so` / `libCoreUtils.so` (`dlsym` + load base + file offset); PIC prologue stubs built at run time |
-| `sdsdk` / `libSdCommon.so` / `libsdvenc.so` | fixed offsets | re-found, see `OFFSETS_JOLION.md` |
 | UI language | Chinese + English | English |
 | Logo | Lexus emblem | `assets/haval_emblem.png` |
 | Name | `Lexus-wireless` | `Haval-wireless` |
@@ -72,26 +83,29 @@ swift scripts/build_assets.swift \
 #   python3 scripts/build_assets.py --ssid "Haval-wireless" --out build/assets
 
 # 2) Cross-compile MIPS32r2 hard-float hooks and launchers (glibc 2.17 ABI)
-CFLAGS=(-target mipsel-linux-gnueabihf.2.17 -mcpu=mips32r2 -O2 -s -Wall -Wextra)
+CFLAGS=(-target mipsel-linux-gnueabihf.2.17 -mcpu=mips32r2 -O2 -s -Wall -Wextra -I../../common)
 zig cc "${CFLAGS[@]}" -shared -fPIC src/jolion_name.c -ldl -o build/mips/libjolion_name.so
 zig cc "${CFLAGS[@]}" -shared -fPIC src/jolion_menu.c -lpthread -ldl -lm -o build/mips/libjolion_menu.so
 zig cc "${CFLAGS[@]}" src/sdsdk_launcher.c -o build/mips/sdsdk
 zig cc "${CFLAGS[@]}" src/sddongle_launcher.c -o build/mips/sdDongle
 
-# 3) Pack the reproducible USTAR .tar OTA (MD5-pins sdDongle, libSdCommon.so; also libSdCarplay.so with --stock-dir)
+# 3) Pack the reproducible USTAR .tar OTA. Pick ONE source for the stock protocol files:
+#      --stock-tar FILE   a stock update tar, e.g. factory/ax_202610081657.bin
+#      --stock-dir DIR    a rootfs extracted from the dongle
+#      --device-fw        include no stock files: run the firmware built into the dongle, whatever its version
 python3 scripts/build_ota.py \
-  --stock-dir /path/to/stock-rootfs \
+  --stock-tar factory/ax_202610081657.bin \
   --mips-dir build/mips \
   --assets-dir build/assets \
   --web-dir web \
-  --out build/JOLION_JL1_menu.bin
-# (or --stock-tar factory/ax_202503272203CA.bin if you have the update tar instead)
+  --out build/JOLION_JL2_menu.bin
 
 # 4) Flash over the dongle's hotspot; roll back by flashing the stock pack the same way
-python3 scripts/flash_ota.py build/JOLION_JL1_menu.bin JOLION_JL1_menu
+python3 scripts/flash_ota.py build/JOLION_JL2_menu.bin JOLION_JL2_menu
 ```
 
-The packer checks the JFFS2 estimate against the 1850 KiB cap (this build is about 400 KiB).
+The packer checks the JFFS2 estimate against the 1850 KiB cap (about 240 KiB with `--device-fw`, 440 KiB with
+`202503272203CA`, 1120 KiB with `202610081657`).
 
 ## `TODO(car-tune)` checklist
 
@@ -104,5 +118,5 @@ The packer checks the JFFS2 estimate against the 1850 KiB cap (this build is abo
 
 ## Contributing
 
-PRs welcome (new car findings, offset corrections for other `AX1800M` packs, translations). Keep profile files generic
+PRs welcome (new car findings, results on other `AX1800M` packs, translations). Keep profile files generic
 to the model, and never commit device identifiers, Bluetooth/Wi-Fi MACs, home network names or factory firmware.
