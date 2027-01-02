@@ -56,6 +56,10 @@
 #define AA_WD_DISC      "/tmp/.aa_wd_disc"
 #define AA_WD_EVER_DISC "/tmp/.aa_wd_ever_disc"
 #define AA_WD_BT_RECONN "/tmp/.aa_wd_bt_reconn"
+/* /tmp is lost on every reboot; the previous boots' menu logs are kept here so "Export diagnostic logs" includes them */
+#define PREV_LOG_1      "/usr/data/log/jolion_menu_prev1.log"
+#define PREV_LOG_2      "/usr/data/log/jolion_menu_prev2.log"
+#define PREV_LOG_MAX    24576
 
 /*
  * Hook targets for AX1800M protocol pack 202503272203CA.
@@ -849,8 +853,60 @@ static int read_ms_file(const char *path, int64_t *out) {
     return 0;
 }
 
+/* Keeps the tail of this boot's menu log in flash. rotate=0 overwrites the copy made earlier in the same boot. */
+static void persist_menu_log(int rotate) {
+    FILE *in = fopen(LOG_PATH, "r");
+    if (!in) return;
+    char *buf = (char *)malloc(PREV_LOG_MAX);
+    if (buf) {
+        if (fseek(in, 0, SEEK_END) == 0) {
+            long sz = ftell(in);
+            (void)fseek(in, sz > PREV_LOG_MAX ? sz - PREV_LOG_MAX : 0, SEEK_SET);
+        }
+        size_t n = fread(buf, 1, PREV_LOG_MAX, in);
+        if (rotate) (void)rename(PREV_LOG_1, PREV_LOG_2);
+        FILE *out = n > 0 ? fopen(PREV_LOG_1, "w") : NULL;
+        if (out) {
+            (void)fwrite(buf, 1, n, out);
+            fclose(out);
+        }
+        free(buf);
+    }
+    fclose(in);
+}
+
+/* True while a browser holds a connection to the dashboard (port 80) */
+static int dashboard_in_use(void) {
+    static const char *const files[2] = { "/proc/net/tcp", "/proc/net/tcp6" };
+    int found = 0;
+    for (int i = 0; i < 2 && !found; i++) {
+        FILE *f = fopen(files[i], "r");
+        if (!f) continue;
+        char line[256];
+        while (!found && fgets(line, sizeof(line), f)) {
+            unsigned port = 0, st = 0;
+            if (sscanf(line, " %*d: %*[0-9A-Fa-f]:%x %*[0-9A-Fa-f]:%*x %x", &port, &st) == 2 &&
+                port == 80 && st == 1) {
+                found = 1;
+            }
+        }
+        fclose(f);
+    }
+    return found;
+}
+
+/* Starts the return-to-menu grace period. Shared through /tmp because stock sdDongle forks a new child per session. */
+static void aa_wd_mark_disconnected(void) {
+    int64_t now = now_mono_ms();
+    unlink(AA_WD_LIVE);
+    unlink(TARGET_MAC_PATH);
+    write_ms_file(AA_WD_DISC, now);
+    write_ms_file(AA_WD_EVER_DISC, now);
+}
+
 static void aa_wd_reboot_to_menu(const char *reason) {
     mlog("AA_WD: %s -> rebooting to Jolion device menu", reason);
+    persist_menu_log(1);
     unlink(NEXT_AA_FLAG);
     unlink(TARGET_MAC_PATH);
     unlink("/usr/data/property/persist.suding.connect.type");
@@ -877,6 +933,8 @@ static void *aa_watchdog_thread(void *arg) {
     int64_t boot_ms = now_mono_ms();
     int ever_live = 0;
     int64_t last_disc_logged = 0;
+    int64_t last_web_ms = 0;
+    int web_defer_logged = 0;
 
     mlog("AA_WD: parent watchdog started (pid=%d, grace=12s/20s, init_timeout=60s)", (int)getpid());
 
@@ -891,6 +949,7 @@ static void *aa_watchdog_thread(void *arg) {
 
         int64_t disc_ms = 0;
         if (read_ms_file(AA_WD_DISC, &disc_ms) == 0 && disc_ms > 0) {
+            if (dashboard_in_use()) last_web_ms = now;
             int64_t grace_ms = 12000;
             int64_t bt_ms = 0;
             if (read_ms_file(AA_WD_BT_RECONN, &bt_ms) == 0 && bt_ms >= disc_ms) {
@@ -898,12 +957,21 @@ static void *aa_watchdog_thread(void *arg) {
             }
             if (disc_ms != last_disc_logged) {
                 last_disc_logged = disc_ms;
+                web_defer_logged = 0;
                 mlog("AA_WD: tracking disconnect at %lldms (grace=%lldms)",
                      (long long)disc_ms, (long long)grace_ms);
             }
             if (now - disc_ms >= grace_ms) {
                 if (access(AA_WD_LIVE, F_OK) == 0) {
                     ever_live = 1;
+                    continue;
+                }
+                /* Do not cut off a log export or settings change: wait until the dashboard is quiet, 90 s at most */
+                if (last_web_ms > 0 && now - last_web_ms < 15000 && now - disc_ms < 90000) {
+                    if (!web_defer_logged) {
+                        web_defer_logged = 1;
+                        mlog("AA_WD: dashboard in use -> holding the return to the menu");
+                    }
                     continue;
                 }
                 aa_wd_reboot_to_menu("AA stayed disconnected past grace");
@@ -933,11 +1001,7 @@ int switch_board_mode(int board, int mode) {
     if (g_aa_mode && g_op_mode != MODE_AA_ONLY && board == 1 && mode == 3) {
         uintptr_t ra = (uintptr_t)__builtin_return_address(0);
         if (ra >= ADDR_SD_FAKE_AUTO_EXIT_LO && ra < ADDR_SD_FAKE_AUTO_EXIT_HI) {
-            int64_t now = now_mono_ms();
-            unlink(AA_WD_LIVE);
-            unlink(TARGET_MAC_PATH);
-            write_ms_file(AA_WD_DISC, now);
-            write_ms_file(AA_WD_EVER_DISC, now);
+            aa_wd_mark_disconnected();
             mlog("AA_WD: AA disconnected (switch_board_mode from 0x%08x) -> 12s grace & iPhone unlocked",
                  (unsigned)ra);
         }
@@ -1055,6 +1119,9 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
             }
         }
         if (strncmp(msg, "JH", 2) == 0) {
+            if (g_aa_mode && g_op_mode != MODE_AA_ONLY && access(AA_WD_DISC, F_OK) == 0) {
+                write_ms_file(AA_WD_BT_RECONN, now_mono_ms()); /* phone is coming back: 12 s -> 20 s grace */
+            }
             char mac12[13];
             if (normalize_mac12(msg + 2, mac12)) {
                 char target_snap[16] = {0};
@@ -1227,8 +1294,10 @@ int prop_get_string(const char *key, char *val) {
  * later tap time out. Give the stock reboot time to happen, then reboot directly, which needs no new process. */
 static void *aa_switch_reboot_worker(void *arg) {
     (void)arg;
+    persist_menu_log(1);
     usleep(3000000);
     mlog("AA switch: stock reboot did not happen -> rebooting directly");
+    persist_menu_log(0);
     sync();
     reboot(RB_AUTOBOOT);
     mlog("AA switch: direct reboot failed errno=%d", errno);
@@ -1348,6 +1417,14 @@ int _Z12send_commandPKc(const char *cmd) {
         g_real_send_cmd = (SendCmdFn)dlsym(RTLD_NEXT, "_Z12send_commandPKc");
     }
     if (!g_real_send_cmd) return -1;
+
+    /* Stock re-opens Bluetooth (AT#P1) when an Android Auto session has ended. The switch_board_mode hook alone is not
+     * enough: on Jolion it fires when the NEXT session starts, so a phone that left for good was never noticed. */
+    if (g_aa_mode && g_op_mode != MODE_AA_ONLY && cmd && strncmp(cmd, "AT#P1", 5) == 0 &&
+        access(AA_WD_LIVE, F_OK) == 0) {
+        aa_wd_mark_disconnected();
+        mlog("AA_WD: AA session ended (AT#P1) -> back to the menu unless the phone returns");
+    }
 
     if (MENU_LIVE() && g_state == ST_IDLE && cmd) {
         if (strncmp(cmd, "AT#CC", 5) == 0 || strncmp(cmd, "AT#P1", 5) == 0) {
