@@ -302,11 +302,28 @@ typedef struct {
     int      len;
 } CachedFrame;
 
-#define FRAME_CACHE_CAP 16 /* 1920x720 IDR frames are larger than 800x480 ones: 24 -> 16 bounds cache RAM */
+/* A new frame costs ~0.8 s on the device, so the likely next frames are encoded ahead of time (see prewarm_next_frame).
+ * Measured frames are ~12.5 KB: 32 entries stay around 400 KB. */
+#define FRAME_CACHE_CAP 32
+#define FRAME_PREWARM_MAX 26
 static CachedFrame g_cache[FRAME_CACHE_CAP];
 static int         g_cache_count = 0;
 static int         g_cache_next_evict = 0;
 static CachedFrame g_countdown_frame = {0, NULL, 0};
+
+/* Background under the spinner of the frame currently held in g_canvas and the encoder's input picture, so the next
+ * animation step redraws and converts only this box. Only the render thread touches it. */
+#define SPIN_BOX 48
+static struct {
+    int      valid;
+    uint32_t sig;  /* frame key without the spinner phase */
+    int      x, y; /* even top-left corner */
+    uint8_t  bg[SPIN_BOX * SPIN_BOX * 4];
+} g_spin;
+
+static int64_t  g_commit_ms = 0;      /* when the current connect/pairing was started by a tap */
+static int      g_aa_switch_on = 0;   /* Android Auto hand-off in progress for g_aa_switch_gen */
+static uint32_t g_aa_switch_gen = 0;
 
 static uint8_t *g_tx_buf = NULL;
 static size_t   g_tx_cap = 0;
@@ -1373,6 +1390,14 @@ int prop_set_int(const char *key, int val) {
             }
         }
     }
+    if (aa_switch) {
+        pthread_mutex_lock(&g_mu);
+        g_aa_switch_on = 1;
+        g_aa_switch_gen = g_commit_gen;
+        g_dirty = 1;
+        pthread_cond_signal(&g_cv);
+        pthread_mutex_unlock(&g_mu);
+    }
     int ret = g_real_prop_set_int ? g_real_prop_set_int(key, val) : -1;
     if (aa_switch && spawn_detached_small(aa_switch_reboot_worker, NULL) != 0) {
         mlog("AA switch: could not start the reboot fallback thread");
@@ -1956,6 +1981,14 @@ static void on_select_action(int down, int hold_ms, const char *src) {
             g_timeout_row = -1;
         } else if (g_pressed &&
                    (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) &&
+                   g_selected == g_active_row && now_mono_ms() - g_commit_ms < 1500) {
+            /* A double tap must not cancel the connection it has just started */
+            g_pressed = 0;
+            g_dirty = 1;
+            mlog("%s select UP -> ignored (connect started %lldms ago)", src, (long long)(now_mono_ms() - g_commit_ms));
+            pthread_cond_signal(&g_cv);
+        } else if (g_pressed &&
+                   (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) &&
                    g_selected == g_active_row) {
             g_pressed = 0;
             g_live_session_started = 0; /* H1 fix */
@@ -1985,6 +2018,7 @@ static void on_select_action(int down, int hold_ms, const char *src) {
                 g_delete_row = -1;
                 g_active_row = idx;
                 g_commit_gen++;
+                g_commit_ms = now_mono_ms();
                 g_block_cur_bt = 0;
 
                 if (row->kind == ROW_ADD_NEW) {
@@ -2502,18 +2536,20 @@ static int restore_site(uintptr_t addr, const uint32_t orig[4]) {
 
 /* ==================== On-Device libsdvenc (x264) 800x480 Encoder & Cache ==================== */
 
+/* Converts the box [x0,x1) x [y0,y1); all four must be even */
 static void rgba_to_i420_fast(const uint8_t *rgba,
                               uint8_t *y_dst, int y_stride,
                               uint8_t *u_dst, int u_stride,
-                              uint8_t *v_dst, int v_stride) {
-    for (int y = 0; y < RX_H; y += 2) {
+                              uint8_t *v_dst, int v_stride,
+                              int x0, int y0, int x1, int y1) {
+    for (int y = y0; y < y1; y += 2) {
         const uint8_t *r0 = rgba + (size_t)y * RX_W * 4;
         const uint8_t *r1 = r0 + RX_W * 4;
         uint8_t *dy0 = y_dst + (size_t)y * (size_t)y_stride;
         uint8_t *dy1 = dy0 + y_stride;
         uint8_t *du  = u_dst + (size_t)(y >> 1) * (size_t)u_stride;
         uint8_t *dv  = v_dst + (size_t)(y >> 1) * (size_t)v_stride;
-        for (int x = 0; x < RX_W; x += 2) {
+        for (int x = x0; x < x1; x += 2) {
             const uint8_t *p00 = r0 + x * 4;
             const uint8_t *p01 = p00 + 4;
             const uint8_t *p10 = r1 + x * 4;
@@ -2593,6 +2629,7 @@ static int rx_preflight_libsdvenc(void) {
 }
 
 static void rx_encoder_release_idle_ram(void) {
+    g_spin.valid = 0;
     if (g_venc_ctx) {
         if (g_venc_destroy) g_venc_destroy(g_venc_ctx);
         g_venc_ctx = NULL;
@@ -2645,7 +2682,7 @@ static int rx_encoder_init(void) {
 
 static uint32_t make_frame_key(int cp_only, int focus, int pressed, int oem_pressed,
                                int spinner_row, int spinner_phase, int pairing,
-                               int timeout_row, int delete_row) {
+                               int timeout_row, int delete_row, int status) {
     return ((uint32_t)(focus & 7) << 0) |
            ((uint32_t)(pressed & 1) << 3) |
            ((uint32_t)((spinner_row + 1) & 7) << 4) |
@@ -2654,10 +2691,12 @@ static uint32_t make_frame_key(int cp_only, int focus, int pressed, int oem_pres
            ((uint32_t)((timeout_row + 1) & 7) << 13) |
            ((uint32_t)((delete_row + 1) & 7) << 16) |
            ((uint32_t)(oem_pressed & 1) << 20) |
-           ((uint32_t)(cp_only & 1) << 21);
+           ((uint32_t)(cp_only & 1) << 21) |
+           ((uint32_t)(spinner_row >= 0 ? (status & 3) : 0) << 22);
 }
 
 static void clear_frame_cache(void) {
+    g_spin.valid = 0;
     for (int i = 0; i < g_cache_count; i++) {
         free(g_cache[i].data);
         g_cache[i].data = NULL;
@@ -2676,9 +2715,9 @@ static const CachedFrame *get_or_encode_frame(int single_card, const MenuRow *ro
                                               int focus, int pressed, int oem_pressed,
                                               int spinner_row, int spinner_phase,
                                               int pairing, int timeout_row, int delete_row,
-                                              int countdown_sec, int countdown_total) {
+                                              int countdown_sec, int countdown_total, int status) {
     uint32_t key = make_frame_key(single_card, focus, pressed, oem_pressed, spinner_row, spinner_phase,
-                                  pairing, timeout_row, delete_row);
+                                  pairing, timeout_row, delete_row, status);
     int is_cd = (countdown_sec > 0 && countdown_total > 0 &&
                  spinner_row < 0 && delete_row < 0 && timeout_row < 0);
     uint32_t cd_key = 0;
@@ -2699,15 +2738,37 @@ static const CachedFrame *get_or_encode_frame(int single_card, const MenuRow *ro
     if (!g_venc_ctx || !g_canvas) return NULL;
     int64_t t0 = now_mono_ms();
 
-    if (single_card) {
+    /* Same frame as last time except for the spinner position: restore the box under it instead of redrawing it all */
+    uint32_t sig = key & ~((uint32_t)15 << 8);
+    int step_only = (spinner_row >= 0 && g_spin.valid && g_spin.sig == sig);
+    g_spin.valid = 0;
+    if (step_only) {
+        for (int y = 0; y < SPIN_BOX; y++) {
+            memcpy(g_canvas + ((size_t)(g_spin.y + y) * RX_W + (size_t)g_spin.x) * 4,
+                   g_spin.bg + y * SPIN_BOX * 4, SPIN_BOX * 4);
+        }
+    } else if (single_card) {
         rx_render_cp_launch(g_canvas, &g_res, pressed, oem_pressed,
-                            spinner_row >= 0 ? 1 : 0, spinner_phase,
+                            spinner_row >= 0 ? 1 : 0, status,
                             is_cd ? countdown_sec : 0, is_cd ? countdown_total : 0);
     } else {
         rx_render_frame(g_canvas, &g_res, rows, row_count,
-                        focus, pressed, oem_pressed, spinner_row, spinner_phase,
+                        focus, pressed, oem_pressed, spinner_row, status,
                         pairing, timeout_row, delete_row,
                         is_cd ? countdown_sec : 0, is_cd ? countdown_total : 0);
+    }
+    if (spinner_row >= 0) {
+        float sx = RX_CP_SPIN_X, sy = RX_CP_SPIN_Y;
+        if (!single_card) rx_spinner_center(rows, row_count, spinner_row, &sx, &sy);
+        if (!step_only) {
+            g_spin.x = ((int)sx - SPIN_BOX / 2) & ~1;
+            g_spin.y = ((int)sy - SPIN_BOX / 2) & ~1;
+            for (int y = 0; y < SPIN_BOX; y++) {
+                memcpy(g_spin.bg + y * SPIN_BOX * 4,
+                       g_canvas + ((size_t)(g_spin.y + y) * RX_W + (size_t)g_spin.x) * 4, SPIN_BOX * 4);
+            }
+        }
+        rx_draw_spinner(g_canvas, sx, sy, spinner_phase, (single_card || spinner_row == focus) ? 0.92f : 0.55f);
     }
 
     uint8_t *s0 = (uint8_t *)g_venc_ctx;
@@ -2721,7 +2782,17 @@ static const CachedFrame *get_or_encode_frame(int single_card, const MenuRow *ro
     uint8_t *v_plane  = *(uint8_t **)(pic_in + 68);
     if (!x264_h || !y_plane || !u_plane || !v_plane) return NULL;
 
-    rgba_to_i420_fast(g_canvas, y_plane, y_stride, u_plane, u_stride, v_plane, v_stride);
+    if (step_only) {
+        rgba_to_i420_fast(g_canvas, y_plane, y_stride, u_plane, u_stride, v_plane, v_stride,
+                          g_spin.x, g_spin.y, g_spin.x + SPIN_BOX, g_spin.y + SPIN_BOX);
+    } else {
+        rgba_to_i420_fast(g_canvas, y_plane, y_stride, u_plane, u_stride, v_plane, v_stride, 0, 0, RX_W, RX_H);
+    }
+    if (spinner_row >= 0) {
+        g_spin.sig = sig;
+        g_spin.valid = 1;
+    }
+    int64_t t_draw = now_mono_ms();
 
     *(int *)(pic_in + 0) = 1; /* X264_TYPE_IDR */
     int64_t *pts_ptr = (int64_t *)(pic_in + 16);
@@ -2795,11 +2866,38 @@ static const CachedFrame *get_or_encode_frame(int single_card, const MenuRow *ro
     g_cache[slot].data = copy;
     g_cache[slot].len  = final_len;
 
-    if (g_cache_count <= 4) {
-        mlog("RX encoded 1920x720 frame #%d (key=0x%x): %d bytes in %lldms",
-             g_cache_count, key, final_len, (long long)(now_mono_ms() - t0));
+    static int logged = 0;
+    if (logged < 40) {
+        logged++;
+        mlog("RX frame #%d (key=0x%x): %d bytes, draw %lldms%s + encode %lldms",
+             g_cache_count, key, final_len, (long long)(t_draw - t0), step_only ? " (spinner only)" : "",
+             (long long)(now_mono_ms() - t_draw));
     }
     return &g_cache[slot];
+}
+
+static int frame_is_cached(uint32_t key) {
+    for (int i = 0; i < g_cache_count; i++) {
+        if (g_cache[i].key == key && g_cache[i].data) return 1;
+    }
+    return 0;
+}
+
+/* While the menu is idle, encodes one frame that a tap would need next: pressed rows first, then the first
+ * "Connecting" frame of every row, then the rest of each spinner. Returns 1 if it did work, 0 when all is ready. */
+static int prewarm_next_frame(const MenuRow *rows, int row_count) {
+    if (g_cache_count >= FRAME_PREWARM_MAX) return 0;
+    for (int pass = 0; pass < 2 + 5; pass++) {
+        for (int i = 0; i < row_count; i++) {
+            int pressed = (pass == 0);
+            int spin = pressed ? -1 : i;
+            int phase = pass >= 2 ? (pass - 1) * 2 : 0;
+            int pairing = (!pressed && rows[i].kind == ROW_ADD_NEW) ? 1 : 0;
+            if (frame_is_cached(make_frame_key(0, i, pressed, 0, spin, phase, pairing, -1, -1, 0))) continue;
+            return get_or_encode_frame(0, rows, row_count, i, pressed, 0, spin, phase, pairing, -1, -1, 0, 0, 0) != NULL;
+        }
+    }
+    return 0;
 }
 
 /* ==================== ScreenRecord Override ==================== */
@@ -2950,7 +3048,7 @@ static void *menu_render_thread(void *arg) {
     int init_spin = (single_card && (g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING)) ? 0 : -1;
     const CachedFrame *f0 = get_or_encode_frame(single_card, local_rows, local_row_count,
                                                 init_sel, 0, 0, init_spin, 0, 0, -1, -1,
-                                                init_cd_sec, init_cd_total);
+                                                init_cd_sec, init_cd_total, 0);
     if (f0) send_h264_buf(p->cb, f0->data, f0->len, 0);
     int64_t last_send_ms = now_mono_ms();
 
@@ -2960,7 +3058,7 @@ static void *menu_render_thread(void *arg) {
             if (i != init_sel || init_cd_sec > 0) {
                 usleep(60000);
                 if (!p->stop && g_rows_version == local_ver) {
-                    (void)get_or_encode_frame(0, local_rows, local_row_count, i, 0, 0, -1, 0, 0, -1, -1, 0, 0);
+                    (void)get_or_encode_frame(0, local_rows, local_row_count, i, 0, 0, -1, 0, 0, -1, -1, 0, 0, 0);
                 }
             }
         }
@@ -2975,6 +3073,8 @@ static void *menu_render_thread(void *arg) {
         int fire_cp_autoconn = 0;
         uint32_t fire_cp_gen = 0;
         int cd_sec = 0, cd_total = 0;
+        int status = RX_ST_CONNECTING;
+        int prewarm_ok = 0;
         CommitArgs *auto_ca = NULL;
 
         pthread_mutex_lock(&g_mu);
@@ -3072,6 +3172,17 @@ static void *menu_render_thread(void *arg) {
                           ? ((g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) ? 0 : -1)
                           : ((g_state == ST_CONNECTING_DEV || g_state == ST_PAIRING) ? g_active_row : -1);
         pairing     = (g_state == ST_PAIRING) ? 1 : 0;
+        if (active_row >= 0) {
+            if (g_aa_switch_on && g_aa_switch_gen == g_commit_gen) {
+                status = RX_ST_START_AA;
+            } else if (g_live_session_started) {
+                status = RX_ST_START_CP;
+            } else if (g_cur_bt_mac[0] && !g_block_cur_bt &&
+                       (!g_target_mac[0] || strcasecmp(g_cur_bt_mac, g_target_mac) == 0)) {
+                status = RX_ST_PHONE;
+            }
+        }
+        prewarm_ok  = (!single_card && g_state == ST_IDLE && !g_pressed && !g_oem_pressed && !autoconn_active);
         timeout_row = single_card ? -1 : g_timeout_row;
         delete_row  = (!single_card && g_state == ST_DELETE_CONFIRM) ? g_delete_row : -1;
         holding_del_cand = (!single_card && g_pressed && !g_long_press_fired && g_state != ST_DELETE_CONFIRM &&
@@ -3121,7 +3232,7 @@ static void *menu_render_thread(void *arg) {
         const CachedFrame *fr = get_or_encode_frame(single_card, local_rows, local_row_count,
                                                     focus, pressed, oem_pressed, active_row, phase,
                                                     pairing, timeout_row, delete_row,
-                                                    cd_sec, cd_total);
+                                                    cd_sec, cd_total, status);
 
         int64_t elapsed = now_mono_ms() - last_send_ms;
         if (elapsed < 33 && !p->stop) {
@@ -3137,6 +3248,10 @@ static void *menu_render_thread(void *arg) {
             (now_mono_ms() - g_last_encode_ms >= 12000)) {
             rx_encoder_release_idle_ram();
             mlog("ScreenRecord Jolion: released idle x264+canvas RAM (12s idle)");
+        }
+
+        if (!p->stop && prewarm_ok && !g_dirty && prewarm_next_frame(local_rows, local_row_count)) {
+            wait_ms = 20;
         }
 
         if (!p->stop) {

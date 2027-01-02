@@ -675,14 +675,67 @@ static void rx_draw_countdown_ring(uint8_t *canvas, const RxResources *res,
     }
 }
 
+/* Live status shown left of the spinner while a row is active */
+enum { RX_ST_CONNECTING = 0, RX_ST_PHONE = 1, RX_ST_START_AA = 2, RX_ST_START_CP = 3 };
+#define RX_STATUS_SCALE  0.74f
+#define RX_SPINNER_HALF  (13.0f * RX_K)
+
+static inline const char *rx_status_text(int status, int pairing) {
+    switch (status) {
+    case RX_ST_PHONE:    return "Phone connected\xE2\x80\xA6";
+    case RX_ST_START_AA: return "Starting Android Auto\xE2\x80\xA6";
+    case RX_ST_START_CP: return "Starting CarPlay\xE2\x80\xA6";
+    default:             return pairing ? NULL : "Connecting\xE2\x80\xA6"; /* pairing row has its own label */
+    }
+}
+
+static int rx_status_width(const RxResources *res, const char *text) {
+    float w = 0.0f;
+    int pos = 0;
+    uint32_t cp = 0;
+    while (text && rx_utf8_next(text, &pos, &cp)) {
+        const GlyphEntry *g = rx_find_glyph(res, cp);
+        if (g) w += (float)g->advance * RX_STATUS_SCALE;
+    }
+    return (int)ceilf(w);
+}
+
+/* Draws the status text so that it ends at right_x */
+static void rx_draw_status(uint8_t *canvas, const RxResources *res, const char *text,
+                           int right_x, int center_y, uint8_t alpha) {
+    if (!text) return;
+    float pen = (float)(right_x - rx_status_width(res, text));
+    float baseline = (float)center_y + 8.0f * RX_K * RX_STATUS_SCALE;
+    int pos = 0;
+    uint32_t cp = 0;
+    while (rx_utf8_next(text, &pos, &cp)) {
+        const GlyphEntry *g = rx_find_glyph(res, cp);
+        if (!g) continue;
+        rx_draw_glyph_scaled(canvas, res, g, pen + (float)g->xoff * RX_STATUS_SCALE,
+                             baseline + (float)g->yoff * RX_STATUS_SCALE, RX_STATUS_SCALE, alpha);
+        pen += (float)g->advance * RX_STATUS_SCALE;
+    }
+}
+
+/* Spinner centre for the active row. The caller draws the spinner itself (see get_or_encode_frame), so an
+ * animation step only has to touch this small area instead of the whole frame. */
+static inline void rx_spinner_center(const MenuRow *rows, int row_count, int spinner_row, float *cx, float *cy) {
+    RxLayout lay;
+    rx_compute_layout(rows, row_count, &lay);
+    float ry = lay.start_y + (float)spinner_row * (lay.row_h + lay.gap);
+    *cx = lay.stage_x + lay.stage_w - 49.0f;
+    *cy = (float)(int)roundf(ry + lay.row_h * 0.5f);
+}
+
 /*
  * Renders a complete 1920x720 modern minimalist frame into premultiplied RGBA canvas.
+ * The spinner of an active row is left out: the caller draws it.
  */
 static void rx_render_frame(uint8_t *canvas, const RxResources *res,
                             const MenuRow *rows, int row_count,
                             int focus_idx, int pressed,
                             int oem_pressed,
-                            int spinner_row, int spinner_phase,
+                            int spinner_row, int status,
                             int pairing_active, int timeout_row,
                             int delete_row,
                             int countdown_sec, int countdown_total) {
@@ -760,6 +813,12 @@ static void rx_render_frame(uint8_t *canvas, const RxResources *res,
             int avail = (int)roundf(lay.stage_x + lay.stage_w) - text_x - lbl_w - (int)(32.0f * RX_K);
             if (avail < max_text_w) max_text_w = avail;
         }
+        const char *status_txt = (i == spinner_row) ? rx_status_text(status, pairing_active) : NULL;
+        int status_right = (int)roundf(lay.stage_x + lay.stage_w - 49.0f - RX_SPINNER_HALF - 12.0f);
+        if (status_txt) {
+            int avail = status_right - rx_status_width(res, status_txt) - (int)(16.0f * RX_K) - text_x;
+            if (avail < max_text_w) max_text_w = avail;
+        }
         if (max_text_w < 87) max_text_w = 87;
 
         const MenuRow *row = &rows[i];
@@ -797,8 +856,7 @@ static void rx_render_frame(uint8_t *canvas, const RxResources *res,
             int dx = (int)roundf(lay.stage_x + lay.stage_w - 32.0f) - de.w + 6;
             rx_blit_sprite(canvas, res, AS_LBL_DELETE, dx, cy - de.h / 2, 255);
         } else if (i == spinner_row) {
-            float sp_cx = lay.stage_x + lay.stage_w - 49.0f;
-            rx_draw_spinner(canvas, sp_cx, (float)cy, spinner_phase, is_focused ? 0.92f : 0.55f);
+            rx_draw_status(canvas, res, status_txt, status_right, cy, is_focused ? 178 : 110);
         } else if (i == timeout_row) {
             AssetEntry te = res->assets[AS_LBL_TIMEOUT];
             int tx = (int)roundf(lay.stage_x + lay.stage_w - 32.0f) - te.w + 6;
@@ -825,6 +883,8 @@ static void rx_render_frame(uint8_t *canvas, const RxResources *res,
 #define RX_CP_CARD_W      800.0f
 #define RX_CP_CARD_H      180.0f
 #define RX_CP_CARD_R      41.0f
+#define RX_CP_SPIN_X      1622.0f
+#define RX_CP_SPIN_Y      360.0f
 
 static inline int rx_hit_test_cp_only(int x, int y) {
     if ((float)x >= RX_CP_OEM_X - 9.0f && (float)x <= RX_CP_OEM_X + RX_CP_OEM_W + 9.0f &&
@@ -840,7 +900,7 @@ static inline int rx_hit_test_cp_only(int x, int y) {
 
 static void rx_render_cp_launch(uint8_t *canvas, const RxResources *res,
                                 int pressed, int oem_pressed,
-                                int connecting, int spinner_phase,
+                                int connecting, int status,
                                 int countdown_sec, int countdown_total) {
     memset(canvas, 0, (size_t)RX_W * RX_H * 4);
 
@@ -874,9 +934,9 @@ static void rx_render_cp_launch(uint8_t *canvas, const RxResources *res,
     AssetEntry le = res->assets[AS_LBL_CP];
     rx_blit_sprite(canvas, res, AS_LBL_CP, 1031, cy - le.h / 2, 255);
     if (connecting) {
-        rx_draw_spinner(canvas, 1622.0f, (float)cy, spinner_phase, 0.92f);
+        rx_draw_status(canvas, res, rx_status_text(status, 0), (int)(RX_CP_SPIN_X - RX_SPINNER_HALF - 12.0f), cy, 178);
     } else if (countdown_sec > 0 && countdown_total > 0) {
-        rx_draw_countdown_ring(canvas, res, 1622.0f, (float)cy, countdown_sec, countdown_total, 1.0f);
+        rx_draw_countdown_ring(canvas, res, RX_CP_SPIN_X, (float)cy, countdown_sec, countdown_total, 1.0f);
     }
 }
 
