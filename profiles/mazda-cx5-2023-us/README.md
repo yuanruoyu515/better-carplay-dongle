@@ -45,9 +45,9 @@ python3 scripts/flash_ota.py build/BY_202603131337MZ20_menu.bin BY_202603131337M
 
 ---
 
-## 方式二：从源码完整构建（macOS）
+## 方式二：从源码完整构建（macOS / Linux）
 
-前置依赖：`brew install zig squashfs llvm`
+前置依赖：macOS 为 `brew install zig squashfs llvm`；Linux 需要 Zig、squashfs-tools、Pillow、Inter / Noto Sans CJK 字体与 `rsvg-convert`（安装命令见 [`tools/build_assets.py`](../../tools/build_assets.py) 开头的注释）。
 
 ```bash
 cd profiles/mazda-cx5-2023-us
@@ -55,6 +55,8 @@ mkdir -p build/mips
 
 # 1) 生成 1280x480 图标精灵与 4-bit 字库（支持 --lang en / --no-cjk 自定义）
 swift scripts/build_assets.swift --ssid "Mazda-wireless" --logo "assets/mazda_clean.svg"
+# Linux：把上面的 `swift scripts/build_assets.swift` 换成 `python3 ../../tools/build_assets.py`，参数相同
+# （使用 Inter / Noto Sans CJK 字体，字形与 macOS 版略有差异）
 
 # 2) 交叉编译 MIPS32r2 硬浮点动态库（GLIBC 2.22）
 zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra \

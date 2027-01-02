@@ -113,6 +113,8 @@
 better-carplay-dongle/
 ├── README.md                              # 简体中文首页（默认）
 ├── README.en.md                           # English documentation
+├── tools/
+│   └── build_assets.py                    # Linux 版图标精灵与字库生成器（对应各方案的 build_assets.swift）
 ├── profiles/
 │   ├── lexus-rx350-2021-us/               # 成熟方案 1：2021 美版 Lexus RX350 Base (RX4 / AX1800M SPI NOR)
 │   │   ├── README.md                      # 预编译包 & 源码编译速查
