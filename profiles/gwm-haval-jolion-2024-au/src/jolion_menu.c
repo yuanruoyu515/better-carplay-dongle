@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -60,6 +61,9 @@
 #define PREV_LOG_1      "/usr/data/log/jolion_menu_prev1.log"
 #define PREV_LOG_2      "/usr/data/log/jolion_menu_prev2.log"
 #define PREV_LOG_MAX    24576
+/* One-shot: the menu boot that follows the end of an Android Auto session must not auto-connect straight back to it */
+#define NO_AUTOCONN_FLAG "/usr/data/.jolion_no_autoconn"
+#define PROC_DIR        "/proc"
 
 /*
  * Hook targets for AX1800M protocol pack 202503272203CA.
@@ -200,7 +204,6 @@ static OrigApStartFn g_orig_ap_start = NULL;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_db_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_sr_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_cv;
 static int g_cv_inited = 0;
 
@@ -336,25 +339,32 @@ static int64_t now_mono_ms(void) {
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
 }
 
+/* No lock here: stock forks a child per session while other threads log, and a child that inherits a locked mutex would
+ * hang on its first line. One O_APPEND write per line keeps lines whole across threads and processes. */
 static void mlog(const char *fmt, ...) {
-    pthread_mutex_lock(&g_log_mu);
+    char line[640];
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    int n = snprintf(line, sizeof(line), "[%ld.%03ld] ", (long)ts.tv_sec, ts.tv_nsec / 1000000L);
+    va_list ap;
+    va_start(ap, fmt);
+    int m = vsnprintf(line + n, sizeof(line) - (size_t)n - 1, fmt, ap);
+    va_end(ap);
+    if (m < 0) return;
+    n += m;
+    if (n > (int)sizeof(line) - 2) n = (int)sizeof(line) - 2;
+    line[n++] = '\n';
+
     struct stat st;
     if (stat(LOG_PATH, &st) == 0 && st.st_size >= LOG_MAX_BYTES) {
         rename(LOG_PATH, LOG_ROTATE_PATH);
     }
-    FILE *f = fopen(LOG_PATH, "a");
-    if (f) {
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        fprintf(f, "[%ld.%03ld] ", (long)ts.tv_sec, ts.tv_nsec / 1000000L);
-        va_list ap;
-        va_start(ap, fmt);
-        vfprintf(f, fmt, ap);
-        va_end(ap);
-        fputc('\n', f);
-        fclose(f);
+    int fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) {
+        ssize_t w = write(fd, line, (size_t)n);
+        (void)w;
+        close(fd);
     }
-    pthread_mutex_unlock(&g_log_mu);
 }
 
 static void ensure_cond_monotonic(void) {
@@ -912,6 +922,25 @@ static int dashboard_in_use(void) {
     return found;
 }
 
+/* True while stock submition.cgi replaces /usr/data/lib: a reboot now would leave a half-written overlay */
+static int firmware_update_running(void) {
+    DIR *d = opendir(PROC_DIR);
+    if (!d) return 0;
+    int found = 0;
+    struct dirent *e;
+    while (!found && (e = readdir(d)) != NULL) {
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        char path[300], comm[32] = {0};
+        snprintf(path, sizeof(path), "%s/%s/comm", PROC_DIR, e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (fgets(comm, sizeof(comm), f) && strncmp(comm, "submition.cgi", 13) == 0) found = 1;
+        fclose(f);
+    }
+    closedir(d);
+    return found;
+}
+
 /* Starts the return-to-menu grace period. Shared through /tmp because stock sdDongle forks a new child per session. */
 static void aa_wd_mark_disconnected(void) {
     int64_t now = now_mono_ms();
@@ -924,6 +953,8 @@ static void aa_wd_mark_disconnected(void) {
 static void aa_wd_reboot_to_menu(const char *reason) {
     mlog("AA_WD: %s -> rebooting to Jolion device menu", reason);
     persist_menu_log(1);
+    int nfd = open(NO_AUTOCONN_FLAG, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (nfd >= 0) close(nfd);
     unlink(NEXT_AA_FLAG);
     unlink(TARGET_MAC_PATH);
     unlink("/usr/data/property/persist.suding.connect.type");
@@ -951,9 +982,9 @@ static void *aa_watchdog_thread(void *arg) {
     int ever_live = 0;
     int64_t last_disc_logged = 0;
     int64_t last_web_ms = 0;
-    int web_defer_logged = 0;
+    int hold_logged = 0;
 
-    mlog("AA_WD: parent watchdog started (pid=%d, grace=12s/20s, init_timeout=60s)", (int)getpid());
+    mlog("AA_WD: parent watchdog started (pid=%d, grace=12-30s, init_timeout=60s)", (int)getpid());
 
     while (1) {
         usleep(500000);
@@ -964,49 +995,54 @@ static void *aa_watchdog_thread(void *arg) {
             continue;
         }
 
-        int64_t disc_ms = 0;
-        if (read_ms_file(AA_WD_DISC, &disc_ms) == 0 && disc_ms > 0) {
-            if (dashboard_in_use()) last_web_ms = now;
-            int64_t grace_ms = 12000;
-            int64_t bt_ms = 0;
-            if (read_ms_file(AA_WD_BT_RECONN, &bt_ms) == 0 && bt_ms >= disc_ms) {
-                grace_ms = 20000;
-            }
+        if (dashboard_in_use()) last_web_ms = now;
+        int64_t disc_ms = 0, bt_ms = 0;
+        if (read_ms_file(AA_WD_BT_RECONN, &bt_ms) != 0) bt_ms = 0;
+        int have_disc = (read_ms_file(AA_WD_DISC, &disc_ms) == 0 && disc_ms > 0);
+
+        /* deadline: when to go back to the menu. A phone seen on Bluetooth gets 15 s from then to start Android Auto
+         * (car logs: 5-11 s), up to a fixed limit so that repeated Bluetooth reconnects cannot postpone it forever. */
+        int64_t since_ms, deadline, limit;
+        if (have_disc) {
+            since_ms = disc_ms;
+            deadline = disc_ms + (bt_ms >= disc_ms ? 20000 : 12000);
+            limit = disc_ms + 30000;
+        } else if (!ever_live) {
+            since_ms = boot_ms;
+            deadline = boot_ms + 60000;
+            limit = boot_ms + 90000;
+        } else {
+            continue;
+        }
+        if (bt_ms >= since_ms && bt_ms + 15000 > deadline) deadline = bt_ms + 15000;
+        if (deadline > limit) deadline = limit;
+
+        if (have_disc) {
             if (disc_ms != last_disc_logged) {
                 last_disc_logged = disc_ms;
-                web_defer_logged = 0;
+                hold_logged = 0;
                 mlog("AA_WD: tracking disconnect at %lldms (grace=%lldms)",
-                     (long long)disc_ms, (long long)grace_ms);
+                     (long long)disc_ms, (long long)(deadline - disc_ms));
             }
-            if (now - disc_ms >= grace_ms) {
-                if (access(AA_WD_LIVE, F_OK) == 0) {
-                    ever_live = 1;
-                    continue;
-                }
-                /* Do not cut off a log export or settings change: wait until the dashboard is quiet, 90 s at most */
-                if (last_web_ms > 0 && now - last_web_ms < 15000 && now - disc_ms < 90000) {
-                    if (!web_defer_logged) {
-                        web_defer_logged = 1;
-                        mlog("AA_WD: dashboard in use -> holding the return to the menu");
-                    }
-                    continue;
-                }
-                aa_wd_reboot_to_menu("AA stayed disconnected past grace");
-                sleep(5);
-                continue;
-            }
-            continue;
         }
+        if (now < deadline) continue;
 
-        if (!ever_live && (now - boot_ms >= 60000)) {
-            if (access(AA_WD_LIVE, F_OK) == 0) {
-                ever_live = 1;
-                continue;
+        /* Do not cut off a log export or settings change: wait until the dashboard is quiet, 90 s past the deadline at
+         * most. A running firmware update is never interrupted. */
+        if (firmware_update_running() ||
+            (last_web_ms > 0 && now - last_web_ms < 15000 && now - deadline < 90000)) {
+            if (!hold_logged) {
+                hold_logged = 1;
+                mlog("AA_WD: dashboard in use -> holding the return to the menu");
             }
-            aa_wd_reboot_to_menu("AA never connected within 60s");
-            sleep(5);
             continue;
         }
+        if (access(AA_WD_LIVE, F_OK) == 0) {
+            ever_live = 1;
+            continue;
+        }
+        aa_wd_reboot_to_menu(have_disc ? "AA stayed disconnected past grace" : "AA never connected");
+        sleep(5);
     }
     return NULL;
 }
@@ -1136,8 +1172,8 @@ void _ZN16BtServicePrivate7msgProcEPKc(void *self, const char *msg) {
             }
         }
         if (strncmp(msg, "JH", 2) == 0) {
-            if (g_aa_mode && g_op_mode != MODE_AA_ONLY && access(AA_WD_DISC, F_OK) == 0) {
-                write_ms_file(AA_WD_BT_RECONN, now_mono_ms()); /* phone is coming back: 12 s -> 20 s grace */
+            if (g_aa_mode && g_op_mode != MODE_AA_ONLY && access(AA_WD_LIVE, F_OK) != 0) {
+                write_ms_file(AA_WD_BT_RECONN, now_mono_ms()); /* phone is here: give it time to start AA */
             }
             char mac12[13];
             if (normalize_mac12(msg + 2, mac12)) {
@@ -1334,7 +1370,7 @@ int prop_set_int(const char *key, int val) {
         } else if (val == 1) {
             if (access(AA_WD_DISC, F_OK) == 0) {
                 write_ms_file(AA_WD_BT_RECONN, now);
-                mlog("AA_WD: Android BT reconnecting during grace -> extending grace to 20s");
+                mlog("AA_WD: Android BT reconnecting during grace -> extending grace");
             }
         }
     }
@@ -2883,9 +2919,27 @@ static int frame_is_cached(uint32_t key) {
     return 0;
 }
 
+/* Drops frames that only a finished connect attempt, timeout or delete prompt needed (status, timeout row, delete row and
+ * emblem press bits of make_frame_key), so they cannot crowd out the pre-encoded ones. */
+static void drop_transient_frames(void) {
+    const uint32_t transient = (3u << 22) | (7u << 13) | (7u << 16) | (1u << 20);
+    int n = 0;
+    for (int i = 0; i < g_cache_count; i++) {
+        if (g_cache[i].key & transient) {
+            free(g_cache[i].data);
+        } else {
+            g_cache[n++] = g_cache[i];
+        }
+    }
+    for (int i = n; i < g_cache_count; i++) memset(&g_cache[i], 0, sizeof(g_cache[i]));
+    g_cache_count = n;
+    g_cache_next_evict = 0;
+}
+
 /* While the menu is idle, encodes one frame that a tap would need next: pressed rows first, then the first
  * "Connecting" frame of every row, then the rest of each spinner. Returns 1 if it did work, 0 when all is ready. */
 static int prewarm_next_frame(const MenuRow *rows, int row_count) {
+    if (g_cache_count >= FRAME_PREWARM_MAX) drop_transient_frames();
     if (g_cache_count >= FRAME_PREWARM_MAX) return 0;
     for (int pass = 0; pass < 2 + 5; pass++) {
         for (int i = 0; i < row_count; i++) {
@@ -3671,6 +3725,10 @@ static void jolion_menu_init(void) {
     g_timeout_row = -1;
     unlink(TARGET_MAC_PATH);
     set_bt_idle_flag(1);
+    if (unlink(NO_AUTOCONN_FLAG) == 0) {
+        g_boot_autoconn_done = 1;
+        mlog("AUTO_CONNECT: skipped once, Android Auto has just ended");
+    }
 
     reload_menu_rows_safe();
     mlog("libjolion_menu V1.0: ACTIVE in %s (Jolion 1920x720 20250327JL1 mode=%s autoconn=%ds rows=%d)",

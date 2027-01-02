@@ -24,7 +24,8 @@ pack splits `sdDongle` into shared libraries, so hook addresses are resolved at 
 - Tap a saved device to connect, tap again to cancel, long-press 1 s to remove it in place, tap the logo to return to
   the car's own UI.
 - Live status next to the spinner while connecting (`Connecting…`, `Phone connected…`, `Starting Android Auto…`).
-- Returns to the menu about 12 s after Android Auto ends (20 s if the phone is still on Bluetooth), plus the restart.
+- Returns to the menu 12 to 30 s after Android Auto ends (longer if the phone is still on Bluetooth), plus the restart.
+  The boot auto-connect is skipped that one time, so it does not go straight back into Android Auto.
 - Optional single-protocol modes (CarPlay only / Android Auto only) and a boot countdown that auto-connects the last
   device.
 - Live device-name sync (Bluetooth remote name refresh, iOS `clientName`), Car Audio Class of Device, targeted

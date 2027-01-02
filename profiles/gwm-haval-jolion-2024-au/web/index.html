@@ -1379,10 +1379,10 @@ dialog::backdrop {
               modeReqSeq++;
               applyModeData(data);
               setModeControlsBusy(false);
-              await loadSystemInfo();
-              await loadDevices();
               $('btnReturnMenu').disabled = false;
               $('btnReboot').disabled = false;
+              await loadSystemInfo();
+              await loadDevices();
               showToast(doneToast || `Dongle restarted, now in "${MODE_LABELS[data.mode] || data.mode}"`);
               return;
             }
@@ -1737,6 +1737,7 @@ dialog::backdrop {
       showToast('Firmware updated, restarting', 4000);
       try { await request('/cgi-bin/reboot.cgi', { cache: 'no-store' }); } catch {}
       waitReconnect('Starting new firmware');
+      pickBtn.disabled = false;
     } catch (err) {
       status.textContent = 'Update aborted: ' + (err && err.message ? err.message : 'unknown error');
       showToast('Firmware check or upload failed');
