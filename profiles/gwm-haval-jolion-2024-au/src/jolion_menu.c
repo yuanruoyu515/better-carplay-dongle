@@ -20,7 +20,7 @@
 #include "jolion_render.h"
 
 /*
- * libjolion_menu V1.0 (JL1 - 2024 GWM Haval Jolion Pro (AU), 1920x720; ported from the Lexus RX350 profile)
+ * libjolion_menu V1.0 (20250327JL1 - 2024 GWM Haval Jolion Pro (AU), 1920x720; ported from the Lexus RX350 profile)
  *   - Dynamic Multi-Device Modern Minimalist Haval Selection Menu (1920x720 @ 30fps)
  *   - Configurable Operating Modes (/usr/data/dongle_config.txt):
  *       * menu    : Dual-protocol multi-device menu with optional 5–30s boot auto-connect
@@ -1222,6 +1222,19 @@ int prop_get_string(const char *key, char *val) {
     return g_real_prop_get_str(key, val);
 }
 
+/* After the switch to AA, stock msgProc waits 1 s and runs system("reboot"). With the 1920x720 menu loaded that can fail
+ * silently (no child process is started on this 64 MiB unit), which leaves link_type=1 without a reboot and makes every
+ * later tap time out. Give the stock reboot time to happen, then reboot directly, which needs no new process. */
+static void *aa_switch_reboot_worker(void *arg) {
+    (void)arg;
+    usleep(3000000);
+    mlog("AA switch: stock reboot did not happen -> rebooting directly");
+    sync();
+    reboot(RB_AUTOBOOT);
+    mlog("AA switch: direct reboot failed errno=%d", errno);
+    return NULL;
+}
+
 int prop_set_int(const char *key, int val) {
     if (!g_real_prop_set_int) {
         g_real_prop_set_int = (PropSetIntFn)dlsym(RTLD_NEXT, "prop_set_int");
@@ -1239,6 +1252,7 @@ int prop_set_int(const char *key, int val) {
             }
         }
     }
+    int aa_switch = 0;
     if (MENU_LIVE() && key && strcmp(key, "persist.sys.link.type") == 0) {
         void *ra = __builtin_return_address(0);
         Dl_info dli;
@@ -1286,11 +1300,15 @@ int prop_set_int(const char *key, int val) {
                 fflush(f);
                 fsync(fileno(f));
                 fclose(f);
+                aa_switch = 1;
             }
         }
     }
-    if (!g_real_prop_set_int) return -1;
-    return g_real_prop_set_int(key, val);
+    int ret = g_real_prop_set_int ? g_real_prop_set_int(key, val) : -1;
+    if (aa_switch && spawn_detached_small(aa_switch_reboot_worker, NULL) != 0) {
+        mlog("AA switch: could not start the reboot fallback thread");
+    }
+    return ret;
 }
 
 /*
@@ -1407,7 +1425,7 @@ static void *commit_worker(void *arg) {
     }
 
     if (row_kind == ROW_ADD_NEW) {
-        mlog("PAIRING MODE: discoverable as CatDroid, waiting for new phone...");
+        mlog("PAIRING MODE: discoverable as Haval-wireless, waiting for new phone...");
         worker_leave();
         return NULL;
     }
@@ -2304,7 +2322,9 @@ static int safe_copy_bytes(const void *src, void *dst, size_t n) {
 static int my_sd_AirPlayReceiverSessionStart(void *inSession, const void *inStartInfo) {
     if (inSession && inStartInfo) {
         uint64_t dev_id = 0;
-        memcpy(&dev_id, (const uint8_t *)inSession + 0xc0, sizeof(dev_id));
+        if (safe_copy_bytes((const uint8_t *)inSession + 0xc0, &dev_id, sizeof(dev_id)) != 0) {
+            dev_id = 0; /* unreadable: fall back to the current BT MAC below */
+        }
         /* TODO(car-tune): inStartInfo[0] == char *clientName is carried over from RX350 and unverified on this
          * pack; every dereference below is fault-proof so a wrong layout can only skip the name sync. */
         const char *client_name_ptr = NULL;
@@ -2385,11 +2405,14 @@ static int probe_writable(uintptr_t addr, const char *label) {
     return 0;
 }
 
-static void restore_site(uintptr_t addr, const uint32_t orig[4]) {
+static int restore_site(uintptr_t addr, const uint32_t orig[4]) {
     uint32_t *fn = (uint32_t *)addr;
-    if (memcmp(fn, orig, 16) == 0) return;
+    if (memcmp(fn, orig, 16) == 0) return 0;
     uintptr_t page = addr & ~(uintptr_t)4095u;
-    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return;
+    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        mlog("restore_site mprotect failed at 0x%08X: errno=%d", (unsigned)addr, errno);
+        return -1;
+    }
     memcpy(fn, orig, 16);
     __builtin___clear_cache((char *)fn, (char *)fn + 16);
 #ifdef SYS_cacheflush
@@ -2397,6 +2420,7 @@ static void restore_site(uintptr_t addr, const uint32_t orig[4]) {
 #endif
     (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
     mlog("restored original prologue at 0x%08X", (unsigned)addr);
+    return 0;
 }
 
 /* ==================== On-Device libsdvenc (x264) 800x480 Encoder & Cache ==================== */
@@ -2450,7 +2474,8 @@ static void rgba_to_i420_fast(const uint8_t *rgba,
 
 int g2d_RGB32ToYUV420Ext(void) { return -1; }
 
-static int rx_preflight_libsdvenc(void) {
+/* apply_patch=0 only checks that the encoder is the expected one; 1 also switches it to Baseline. */
+static int rx_preflight_libsdvenc_ex(int apply_patch) {
     if (!g_venc_dl) {
         g_venc_dl = dlopen("/usr/lib/libsdvenc.so", RTLD_LAZY | RTLD_LOCAL);
         if (!g_venc_dl) {
@@ -2467,6 +2492,7 @@ static int rx_preflight_libsdvenc(void) {
     }
     uint32_t *prof_insn = (uint32_t *)((uintptr_t)g_venc_new + VENC_PROFILE_INSN_OFF);
     if (*prof_insn == VENC_PROFILE_HIGH_INSN) {
+        if (!apply_patch) return 0;
         uintptr_t page = (uintptr_t)prof_insn & ~(uintptr_t)4095u;
         if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
             mlog("RX preflight: mprotect libsdvenc failed errno=%d", errno);
@@ -2484,6 +2510,9 @@ static int rx_preflight_libsdvenc(void) {
         return -1;
     }
     return 0;
+}
+static int rx_preflight_libsdvenc(void) {
+    return rx_preflight_libsdvenc_ex(1);
 }
 
 static void rx_encoder_release_idle_ram(void) {
@@ -3327,8 +3356,8 @@ static void jolion_menu_init(void) {
     }
     g_res_loaded = 1;
 
-    if (rx_preflight_libsdvenc() != 0) {
-        mlog("libjolion_menu V1.0: libsdvenc preflight failed -> FAIL-OPEN to factory UI");
+    if (rx_preflight_libsdvenc_ex(0) != 0) {
+        mlog("libjolion_menu V1.0: libsdvenc preflight check failed -> FAIL-OPEN to factory UI");
         rx_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
@@ -3346,7 +3375,14 @@ static void jolion_menu_init(void) {
     /* H1 fix + AirPlay live-name stub: build relocated prologue stubs in one RX page */
     uint32_t *stubs = (uint32_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (stubs != MAP_FAILED) {
+    if (stubs == MAP_FAILED) {
+        mlog("libjolion_menu V1.0: mmap stubs failed -> FAIL-OPEN to factory UI");
+        rx_free_resources(&g_res);
+        g_res_loaded = 0;
+        set_bt_idle_flag(0);
+        return;
+    }
+    {
         /* Stub 0: cmdHidMsgProcExt prologue (4 insns) relocated with $t9 = original entry so the PIC
          * $gp setup stays valid, then resume at original + 0x10 */
         uint32_t hid_orig = (uint32_t)ADDR_SD_CMD_HID_PROC_EXT;
@@ -3405,14 +3441,22 @@ static void jolion_menu_init(void) {
     }
     if (!sites_ok ||
         install_trampoline(ADDR_SD_CMD_HID_PROC_EXT, (void *)my_sd_cmdHidMsgProcExt, "sdDongle HID") != 0 ||
-        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0) {
+        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0 ||
+        rx_preflight_libsdvenc_ex(1) != 0) {
+        int hid_restored = 1;
         if (sites_ok) {
             /* Belt and braces: restore any site already patched. */
-            restore_site(ADDR_SD_CMD_HID_PROC_EXT, saved_hid);
-            restore_site(ADDR_SD_GET_SCREEN_MODE, saved_gsm);
+            hid_restored = (restore_site(ADDR_SD_CMD_HID_PROC_EXT, saved_hid) == 0);
+            (void)restore_site(ADDR_SD_GET_SCREEN_MODE, saved_gsm);
         }
-        mlog("libjolion_menu V1.0: trampoline install failed -> FAIL-OPEN to factory UI");
-        if (stubs != MAP_FAILED) munmap(stubs, 4096);
+        g_menu_failed = 1;
+        mlog("libjolion_menu V1.0: trampoline/encoder install failed -> FAIL-OPEN to factory UI");
+        /* If the HID hook could not be removed it forwards through the stub, so the stub must stay mapped */
+        if (hid_restored) {
+            g_orig_cmd_hid = NULL;
+            g_orig_ap_start = NULL;
+            munmap(stubs, 4096);
+        }
         rx_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
@@ -3437,6 +3481,6 @@ static void jolion_menu_init(void) {
     set_bt_idle_flag(1);
 
     reload_menu_rows_safe();
-    mlog("libjolion_menu V1.0: ACTIVE in %s (Jolion 1920x720 JL1 mode=%s autoconn=%ds rows=%d)",
+    mlog("libjolion_menu V1.0: ACTIVE in %s (Jolion 1920x720 20250327JL1 mode=%s autoconn=%ds rows=%d)",
          exe, op_mode_name(g_op_mode), g_autoconn_delay_s, g_row_count);
 }

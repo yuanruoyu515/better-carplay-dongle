@@ -9,12 +9,12 @@ import AppKit
 //   2. build/assets/jolion_font.bin   — Antialiased 4-bit glyph atlas (ASCII + Latin punctuation + Kana)
 //
 // Optional CLI flags:
-//   --ssid "CatDroid"         Bluetooth / Wi-Fi label shown under the brand emblem
+//   --ssid "Haval-wireless"         Bluetooth / Wi-Fi label shown under the brand emblem
 //   --logo "assets/haval_emblem.png" Brand emblem image (PNG/SVG)
 //   --crop-ratio 1.0                Top-fraction crop (1.0 = use the whole image, e.g. a pure wordmark; <1.0 strips a caption below an emblem)
 //   --out "build/assets"            Output directory
 
-var btSsid = "CatDroid"
+var btSsid = "Haval-wireless"
 var logoRelPath = "assets/haval_emblem.png"
 var cropRatio = 1.0
 var outRelDir = "build/assets"
@@ -322,7 +322,7 @@ for c in 0x0020...0x007E { cpSet.insert(UInt32(c)) }
 for c in [0x00A0, 0x00B7, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026] { cpSet.insert(UInt32(c)) }
 for c in 0x3000...0x301F { cpSet.insert(UInt32(c)) }
 for c in 0x3041...0x3096 { cpSet.insert(UInt32(c)) }
-for c in 0x30A1...0x30FA { cpSet.insert(UInt32(c)) }
+for c in 0x30A1...0x30FC { cpSet.insert(UInt32(c)) }
 for c in 0xFF01...0xFF5E { cpSet.insert(UInt32(c)) }
 
 let sortedCPs = cpSet.sorted()

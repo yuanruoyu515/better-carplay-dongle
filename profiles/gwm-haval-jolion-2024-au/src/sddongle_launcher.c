@@ -30,7 +30,7 @@ static void apply_boot_config(void) {
     (void)symlink("/tmp/jolion_menu.log", "/usr/data/log/jolion_menu.log");
 
     /* Report custom Jolion firmware version in sys.system.version */
-    (void)system("setprop sys.system.version \"JL1\" >/dev/null 2>&1");
+    (void)system("setprop sys.system.version \"20250327JL1\" >/dev/null 2>&1");
 
     /* M5 fix: only apply recommended defaults ONCE on first Jolion install, preserving Web Admin edits! */
     if (access("/usr/data/.jolion_defaults_v1", F_OK) != 0) {

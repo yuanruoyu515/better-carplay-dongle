@@ -14,8 +14,8 @@
 
 /*
  * Preloaded on /usr/bin/sdsdk only (Jolion AX1800M pack 202503272203CA — sdsdk MD5 204d90211c98266ee72a7de75726dcce).
- * 1. Prevents sdsdk from appending the 4-hex-char MAC suffix to "CatDroid",
- *    so BOTH Bluetooth device name and Wi-Fi SSID are cleanly "CatDroid".
+ * 1. Prevents sdsdk from appending the 4-hex-char MAC suffix to "Haval-wireless",
+ *    so BOTH Bluetooth device name and Wi-Fi SSID are cleanly "Haval-wireless".
  * 2. Patches sdsdk's HCI_Write_Class_of_Device (0x0c24) at 0x00417d90 from
  *    0x240408 (Hands-Free) -> 0x240420 (AUDIO_VIDEO_CAR_AUDIO) so Android displays
  *    a Car icon in Bluetooth settings.
@@ -223,7 +223,7 @@ char *strcat(char *dst, const char *src) {
     if (!real_strcat) {
         real_strcat = (char *(*)(char *, const char *))dlsym(RTLD_NEXT, "strcat");
     }
-    if (strcmp(dst, "CatDroid") == 0 &&
+    if (strcmp(dst, "Haval-wireless") == 0 &&
         src[0] && src[1] && src[2] && src[3] && src[4] == '\0' &&
         isxdigit((unsigned char)src[0]) && isxdigit((unsigned char)src[1]) &&
         isxdigit((unsigned char)src[2]) && isxdigit((unsigned char)src[3])) {

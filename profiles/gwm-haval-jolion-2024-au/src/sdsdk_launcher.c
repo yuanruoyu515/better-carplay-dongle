@@ -6,9 +6,9 @@
 
 /*
  * Installed at /usr/data/lib/sdsdk (copied to /tmp/bin/sdsdk by /etc/init.d/S31load_bt_modules).
- * 1. Ensures Bluetooth & Wi-Fi identity properties are set to "CatDroid".
- * 2. On first Jolion install (once only via /usr/data/.jolion_name_v1), removes stale
- *    /usr/data/sd/sd.db so sdsdk regenerates its local name from "CatDroid"
+ * 1. Ensures Bluetooth & Wi-Fi identity properties are set to "Haval-wireless".
+ * 2. On first Jolion install (once only via /usr/data/.jolion_name_v2), removes stale
+ *    /usr/data/sd/sd.db so sdsdk regenerates its local name from "Haval-wireless"
  *    instead of keeping factory "smartBox-XXXX".
  * 3. Preloads /usr/data/lib/libjolion_name.so and execs pristine /usr/bin/sdsdk.
  */
@@ -37,16 +37,16 @@ static void write_prop_if_diff(const char *prop, const char *val) {
 
 int main(int argc, char **argv) {
     (void)argc;
-    write_prop_if_diff("persist.bt.vendor.name", "CatDroid");
-    write_prop_if_diff("persist.product.name", "CatDroid");
-    write_prop_if_diff("persist.allname.btname", "CatDroid");
+    write_prop_if_diff("persist.bt.vendor.name", "Haval-wireless");
+    write_prop_if_diff("persist.product.name", "Haval-wireless");
+    write_prop_if_diff("persist.allname.btname", "Haval-wireless");
     /* TODO(car-tune): 202503272203CA never reads persist.sys.wifi.ssid; the SSID follows the BT name
      * (persist.allname.btname / sd.db). Written anyway for newer packs; verify the AP name on device. */
-    write_prop_if_diff("persist.sys.wifi.ssid", "CatDroid");
+    write_prop_if_diff("persist.sys.wifi.ssid", "Haval-wireless");
 
-    if (access("/usr/data/.jolion_name_v1", F_OK) != 0) {
+    if (access("/usr/data/.jolion_name_v2", F_OK) != 0) {
         unlink("/usr/data/sd/sd.db");
-        int fd = open("/usr/data/.jolion_name_v1", O_CREAT | O_WRONLY | O_TRUNC, 0644);
+        int fd = open("/usr/data/.jolion_name_v2", O_CREAT | O_WRONLY | O_TRUNC, 0644);
         if (fd >= 0) close(fd);
     }
 

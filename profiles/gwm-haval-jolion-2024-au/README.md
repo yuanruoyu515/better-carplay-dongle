@@ -1,16 +1,17 @@
-# 2024 GWM Haval Jolion Pro (AU) profile (`JL1`)
+# 2024 GWM Haval Jolion Pro (AU) profile (`20250327JL1`)
 
 Drop-in profile for the **Haval Jolion Pro 2024 (Australia)**: Harman `GWMV2HH` head unit, `1920x720` touchscreen,
 on a Boyi / Suding **`AX1800M` SPI NOR** adapter (Ingenic X1600 + AIC8800D80, `platform:AX1800M` / `custom:suding`,
 default hotspot `smartBox-XXXX`, default admin page `192.168.1.101` (some units serve it on `192.168.200.1`), app-layer `.tar` OTA). The dongle shows up as
-**`CatDroid`** (Bluetooth name and Wi-Fi SSID).
+**`Haval-wireless`** (Bluetooth name and Wi-Fi SSID).
 
-> **Status: car-tested ✓ (2024 Haval Jolion Pro, AU).** Wireless Android Auto connects, projects, and **stays
-> connected — the stock dual-protocol loop is gone** — the on-device menu and touch work, and disconnecting returns
-> cleanly to the menu without a head-unit power cycle. One known issue: the **Bluetooth name renders garbled** on this
-> pack (the Wi-Fi SSID is correct) — see `TODO(car-tune)`. Every hook offset is re-derived from the stock firmware (see
-> [`OFFSETS_JOLION.md`](OFFSETS_JOLION.md)); remaining items that can only be settled in the car are marked
-> `TODO(car-tune)` in the sources. Please report results for other `AX1800M` packs via a PR or issue.
+> **Status: Android Auto car-tested (2024 Haval Jolion Pro, AU).** From the on-device menu, tapping a saved phone restarts
+> the dongle into Android Auto, which connects and projects; the menu and touch work too. Android Auto only mode also works.
+> CarPlay has not been car-tested. Every hook offset is re-derived from the stock firmware (see
+> [`OFFSETS_JOLION.md`](OFFSETS_JOLION.md)); items that can only be settled in the car are marked `TODO(car-tune)` in the
+> sources. Please report results for other `AX1800M` packs via a PR or issue.
+>
+> **Known issue:** after Android Auto ends, the dongle does not return to the menu by itself. Use the web admin or replug it.
 
 Target protocol pack: stock `202503272203CA`. This profile is ported from the
 [Lexus RX350 profile](../lexus-rx350-2021-us/) (pack `202610081657`); the on-device menu logic is the same, but this
@@ -40,11 +41,15 @@ pack splits `sdDongle` into shared libraries, so hook addresses are resolved at 
 | `sdsdk` / `libSdCommon.so` / `libsdvenc.so` | fixed offsets | re-found, see `OFFSETS_JOLION.md` |
 | UI language | Chinese + English | English |
 | Logo | Lexus emblem | `assets/haval_emblem.png` |
-| Name | `Lexus-wireless` | `CatDroid` |
+| Name | `Lexus-wireless` | `Haval-wireless` |
 
 ## Build
 
-Prerequisites: macOS with `brew install zig llvm`, Xcode command-line tools (for `swift`), Python 3.9+.
+Prerequisites: Python 3.9+ and Zig, on either:
+- **macOS**: `brew install zig llvm`, Xcode command-line tools (for `swift`);
+- **Linux**: Zig (distro package, or `pip install ziglang` and use `python3 -m ziglang cc`), plus Pillow and the Inter and
+  Noto Sans CJK fonts for `scripts/build_assets.py` (package names are in its header).
+
 You need your **own copy of the stock firmware files**: either the stock update tar, or the rootfs extracted from the
 dongle's firmware (the stock libraries are in `usr/lib`, `sdDongle` in `usr/bin`). They are never redistributed here.
 
@@ -54,10 +59,12 @@ mkdir -p build/mips build/assets
 
 # 1) 1920x720 icon sprites and 4-bit font atlas (English labels)
 swift scripts/build_assets.swift \
-  --ssid "CatDroid" \
+  --ssid "Haval-wireless" \
   --logo "assets/haval_emblem.png" \
   --crop-ratio 1.0 \
   --out "build/assets"
+# Linux equivalent (same file format; uses Inter instead of the macOS system font, so text looks slightly different):
+#   python3 scripts/build_assets.py --ssid "Haval-wireless" --out build/assets
 
 # 2) Cross-compile MIPS32r2 hard-float hooks and launchers (glibc 2.17 ABI)
 CFLAGS=(-target mipsel-linux-gnueabihf.2.17 -mcpu=mips32r2 -O2 -s -Wall -Wextra)
@@ -66,7 +73,7 @@ zig cc "${CFLAGS[@]}" -shared -fPIC src/jolion_menu.c -lpthread -ldl -lm -o buil
 zig cc "${CFLAGS[@]}" src/sdsdk_launcher.c -o build/mips/sdsdk
 zig cc "${CFLAGS[@]}" src/sddongle_launcher.c -o build/mips/sdDongle
 
-# 3) Pack the reproducible USTAR .tar OTA (MD5-pins sdDongle and libSdCommon.so)
+# 3) Pack the reproducible USTAR .tar OTA (MD5-pins sdDongle, libSdCommon.so; also libSdCarplay.so with --stock-dir)
 python3 scripts/build_ota.py \
   --stock-dir /path/to/stock-rootfs \
   --mips-dir build/mips \
@@ -83,16 +90,11 @@ The packer checks the JFFS2 estimate against the 1850 KiB cap (this build is abo
 
 ## `TODO(car-tune)` checklist
 
-1. **Touch mapping.** The Jolion is a direct touchscreen (`hidType 4`). The RX350 touch parser is reused unchanged;
-   confirm in `/tmp/jolion_menu.log` that the screen is matched and taps land on the right row (`jolion_menu.c`,
-   `my_sd_cmdHidMsgProcExt`).
-2. **Video.** Confirm the car negotiates `1920x720`, accepts Baseline profile, and that the RX350 "SPS+PPS once" stream
-   rule is harmless here (`custom_sr_thread`).
-3. **Bluetooth name / SSID.** Car-tested result: the Wi-Fi SSID renders correctly, but the **Bluetooth name came out
-   garbled** (not the configured name) on this `AX1800M` / `suding` pack — the name hook (`jolion_name.c`, resolved in
-   `libSdCommon.so`) offset needs re-derivation for this pack. `persist.sys.wifi.ssid` is not read here; the SSID
-   otherwise follows the Bluetooth name (`sdsdk_launcher.c`).
-4. **AirPlay name sync.** Off by default. `AirPlayReceiverSessionStart` struct offsets are carried over and unverified;
+1. **Bluetooth name.** An earlier car test reported a garbled Bluetooth name (the Wi-Fi SSID was fine). Not reproduced in
+   later dongle logs: `sdsdk` sets and reads back the configured name correctly and all `jolion_name.c` hooks install.
+   `persist.sys.wifi.ssid` is not read here; the SSID follows the Bluetooth name (`sdsdk_launcher.c`).
+2. **CarPlay.** Not car-tested yet (Android Auto is).
+3. **AirPlay name sync.** Off by default. `AirPlayReceiverSessionStart` struct offsets are carried over and unverified;
    enable with `ap_name_sync=1` in `/usr/data/dongle_config.txt` once CarPlay is confirmed working (reads are fault-proof).
 
 ## Contributing

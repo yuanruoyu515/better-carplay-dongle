@@ -2,14 +2,16 @@
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 CFG="/usr/data/dongle_config.txt"
 AP_IP=$(cat /usr/data/property/persist.sys.wifi.ip.addr 2>/dev/null | tr -d '\r\n')
+[ -z "$AP_IP" ] && AP_IP=$(getprop persist.sys.wifi.ip.addr 2>/dev/null | tr -d '\r\n')
+[ -z "$AP_IP" ] && [ -n "$SERVER_ADDR" ] && [ "$SERVER_ADDR" != "0.0.0.0" ] && AP_IP="$SERVER_ADDR"
 [ -z "$AP_IP" ] && AP_IP="192.168.1.101"
 
 read_cfg() {
   CUR_MODE="menu"
   CUR_DELAY="0"
   if [ -f "$CFG" ]; then
-    M=$(sed -n 's/^mode=\([a-z_]*\)$/\1/p' "$CFG" | head -n 1)
-    D=$(sed -n 's/^autoconn_delay=\([0-9]*\)$/\1/p' "$CFG" | head -n 1)
+    M=$(sed -n '/^mode=[a-z_]*$/{s/^mode=//p;q;}' "$CFG")
+    D=$(sed -n '/^autoconn_delay=[0-9]*$/{s/^autoconn_delay=//p;q;}' "$CFG")
     case "$M" in menu|cp_only|aa_only) CUR_MODE="$M" ;; esac
     case "$D" in 0|5|10|15|20|30) CUR_DELAY="$D" ;; esac
   fi
@@ -77,8 +79,16 @@ case "&${QUERY_STRING}&" in
   *"&reboot=1&"*) DO_REBOOT="1" ;;
 esac
 
+KEEP_SYNC=""
+if [ -f "$CFG" ]; then
+  KEEP_SYNC=$(sed -n '/^ap_name_sync=[01]$/{s/^ap_name_sync=//p;q;}' "$CFG")
+fi
+write_cfg() {
+  printf 'mode=%s\nautoconn_delay=%s\n' "$1" "$2" || return 1
+  if [ -n "$KEEP_SYNC" ]; then printf 'ap_name_sync=%s\n' "$KEEP_SYNC" || return 1; fi
+}
 TMP="${CFG}.tmp.$$"
-if printf 'mode=%s\nautoconn_delay=%s\n' "$NEW_MODE" "$NEW_DELAY" > "$TMP" && mv "$TMP" "$CFG"; then
+if write_cfg "$NEW_MODE" "$NEW_DELAY" > "$TMP" && mv "$TMP" "$CFG"; then
   if [ "$NEW_MODE" = "aa_only" ]; then
     rm -f /usr/data/.next_boot_aa /tmp/.jolion_target_mac /tmp/.jolion_bt_idle \
           /tmp/.aa_wd_live /tmp/.aa_wd_disc /tmp/.aa_wd_ever_disc /tmp/.aa_wd_bt_reconn

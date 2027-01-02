@@ -35,6 +35,11 @@ PINNED_STOCK_MD5 = {
     "libSdCommon.so": "ea64bcfeb4f5afb891f40a7f81c10d7c",
 }
 
+# Not bundled: runs from the read-only rootfs. Checked in --stock-dir mode because the hook offsets live in it.
+ROOTFS_ONLY_MD5 = {
+    "libSdCarplay.so": "213188f6a4cbe761e3e1930bd92323a4",
+}
+
 STOCK_LIBS = [
     "libSdAuto.so",
     "libSdCommon.so",
@@ -83,17 +88,108 @@ def safe_extract_stock_tar(stock_tar: str, dst_dir: str):
                 os.chmod(out_path, 0o755)
 
 
+LAUNCHER_MARKER = b"/usr/data/lib/orig/sdDongle"
+
+
+def _resolve_in_root(stock_root_real: str, cand: str) -> str | None:
+    """Resolve regular files or in-tree symlinks strictly inside stock_root_real."""
+    if not os.path.exists(cand):
+        return None
+    real = os.path.realpath(cand)
+    if not os.path.isfile(real):
+        return None
+    if os.path.commonpath([stock_root_real, real]) != stock_root_real:
+        return None
+    return real
+
+
+def _is_custom_launcher(path: str) -> bool:
+    data = open(path, "rb").read()
+    return LAUNCHER_MARKER in data
+
+
 def collect_stock_dir(stock_root: str, dst_dir: str):
-    """Copy the needed stock files out of an extracted rootfs directory (read-only on the source)."""
-    wanted = set(STOCK_LIBS) | {"sdDongle"}
-    for dirpath, _dirs, files in os.walk(stock_root):
-        for base in files:
-            if base in wanted and not os.path.islink(os.path.join(dirpath, base)):
-                out_path = os.path.join(dst_dir, base)
-                if os.path.exists(out_path):
+    """Copy needed stock binaries from an extracted rootfs or flat folder deterministically."""
+    if not os.path.isdir(stock_root):
+        raise FileNotFoundError(f"--stock-dir is not an existing directory: {stock_root}")
+    root_real = os.path.realpath(stock_root)
+    wanted = list(STOCK_LIBS) + ["sdDongle"]
+
+    # Prefer orig/sdDongle over modified /usr/data/lib/sdDongle; check coherent library dirs together.
+    found: dict[str, str] = {}
+    sd_candidates = (
+        "usr/bin/sdDongle",
+        "bin/sdDongle",
+        "usr/data/lib/orig/sdDongle",
+        "orig/sdDongle",
+        "sdDongle",
+    )
+    for rel in sd_candidates:
+        real = _resolve_in_root(root_real, os.path.join(root_real, rel))
+        if real and not _is_custom_launcher(real):
+            found["sdDongle"] = real
+            break
+
+    # Prefer a single directory containing ALL 4 stock libraries so versions cannot silently mix.
+    for lib_dir_rel in ("usr/lib", "usr/xlib", "lib", ""):
+        base_dir = os.path.join(root_real, lib_dir_rel) if lib_dir_rel else root_real
+        resolved = {lib: _resolve_in_root(root_real, os.path.join(base_dir, lib)) for lib in STOCK_LIBS}
+        if all(resolved.values()):
+            for lib, real in resolved.items():
+                found[lib] = real  # type: ignore[assignment]
+            break
+
+    missing = {n for n in wanted if n not in found}
+    if missing:
+        for dirpath, dirs, files in os.walk(root_real):
+            dirs.sort()
+            # Visit orig/ before sibling dirs if walking a /usr/data/lib dump
+            if "orig" in dirs:
+                dirs.remove("orig")
+                dirs.insert(0, "orig")
+            for base in sorted(files):
+                if base not in missing:
                     continue
-                shutil.copy2(os.path.join(dirpath, base), out_path)
-                os.chmod(out_path, 0o755)
+                real = _resolve_in_root(root_real, os.path.join(dirpath, base))
+                if not real:
+                    continue
+                if base == "sdDongle" and _is_custom_launcher(real):
+                    continue
+                found[base] = real
+                missing.remove(base)
+            if not missing:
+                break
+
+    lib_dirs = {os.path.dirname(found[lib]) for lib in STOCK_LIBS if lib in found}
+    if len(lib_dirs) > 1:
+        raise RuntimeError(
+            f"Refusing to mix stock libraries from multiple directories: {sorted(lib_dirs)}. "
+            "Point --stock-dir at a single clean stock rootfs or flat protocol pack directory."
+        )
+
+    for name in wanted:
+        if name not in found:
+            continue
+        src = found[name]
+        out_path = os.path.join(dst_dir, name)
+        shutil.copy2(src, out_path)
+        os.chmod(out_path, 0o755)
+        rel_src = os.path.relpath(src, root_real)
+        print(f"  stock {name:18s} <- {rel_src} (md5={md5_file(out_path)})")
+
+
+def verify_rootfs_only_libs(stock_root: str):
+    root_real = os.path.realpath(stock_root)
+    for name, exp in ROOTFS_ONLY_MD5.items():
+        for rel in ("usr/lib", "usr/xlib", "lib", ""):
+            real = _resolve_in_root(root_real, os.path.join(root_real, rel, name))
+            if real:
+                got = md5_file(real)
+                assert got == exp, f"Factory {name} MD5 mismatch: got {got}, want {exp}."
+                print(f"Pinned rootfs library MD5 check PASSED ({name})!")
+                break
+        else:
+            print(f"WARNING: {name} not found in --stock-dir; its offsets are only checked at run time.")
 
 
 def main():
@@ -133,6 +229,8 @@ def main():
                     f"Use --skip-md5 only after verifying offsets for your build!"
                 )
             print("Pinned factory binary MD5 check PASSED (sdDongle, libSdCommon.so)!")
+            if args.stock_dir:
+                verify_rootfs_only_libs(args.stock_dir)
 
         # 1. Stock protocol libraries + pristine orig/sdDongle
         for lib in STOCK_LIBS:

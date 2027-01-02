@@ -112,18 +112,19 @@ addresses follow from the code; the layout (6 arrays, same spacing and order as 
 | `ADDR_SDSDK_HFP_AUTOCONN` | `0x004103ac` | `0x004102ac` | `hfp_auto_connect` timer callback: the timer-create function `0x44bc64` is called with `lui $2,0x41; addiu $2,$2,0x2ac` (callback) and the log "delete auto conn timer" family | prologue `27bdffd8 afb00018 3c10004c 8e020c44` (`exp_auto`, differs from Lexus `27bdff98 afb00058 3c10004c 8e021508`) | medium-high (identified by timer-registration + semantics, not by Lexus byte match) |
 | `s_auto` resume | `0x4103bc` (+0x10) | `0x004102bc` (+0x10); next insn `afb1001c` | rebuilt | n/a | medium-high |
 | `ADDR_SDSDK_CONNECT_MAC` | `0x00412fd0` | `0x00412d80` | called from 0x42ce20 with `(str,len)` right before logging "do_connect_device:%s"; first call is cancel_timer | prologue `27bdffc8 afb00020 00808025 afb10024` | high |
-| `strcat` hook | n/a | unchanged (PLT 0x4a5770 `strcat`, 0x4a5ea0 `strcpy`) | sdsdk does `strcpy(dst+0x10, vendor_name)` then `strcat(dst+0x10, last-4-hex)`; hook compares `dst == "CatDroid"` and suppresses the 4-hex suffix | n/a | high |
+| `strcat` hook | n/a | unchanged (PLT 0x4a5770 `strcat`, 0x4a5ea0 `strcpy`) | sdsdk does `strcpy(dst+0x10, vendor_name)` then `strcat(dst+0x10, last-4-hex)`; hook compares `dst == "Haval-wireless"` and suppresses the 4-hex suffix | n/a | high |
 
 ## UNRESOLVED / unverified
 
 * **No constant is UNRESOLVED.** Nothing in this table was left to a guess.
 * Unverified (cannot be read from the file; needs a car or a dongle log, see `TODO(car-tune)` in the sources):
-  * contents of the six touch `.bss` arrays (run-time) and whether the Jolion head unit's HID descriptor matches the
-    `ttype`/report shape the RX350 touch parser expects;
   * `AirPlayReceiverSessionStart` struct fields (`+0xc0` clientDeviceID, `startInfo[0]` clientName): only affects
     optional live iOS name sync;
-  * that the dongle's running libraries are byte-identical to this rootfs. `build_ota.py` therefore bundles the
-    stock `libSd*.so` and pins MD5s (`sdDongle`, `libSdCommon.so`); `sd_resolve_addresses()` and
-    `verify_trampoline_words()` FAIL-OPEN to the factory UI if a library or prologue differs.
+  * that the dongle's running libraries are byte-identical to this rootfs. `build_ota.py` bundles only
+    `sdDongle` and the 4 `STOCK_LIBS` (`libSdAuto.so`, `libSdCommon.so`, `libSdSampleRate.so`, `libSdUtils.so`) and pins
+    the MD5s of `sdDongle` and `libSdCommon.so`. `libSdCarplay.so`, `libAirPlay.so` and `libCoreUtils.so` are **not**
+    bundled: they run from the rootfs and are checked at run time (`sd_resolve_addresses()` anchor +
+    `verify_trampoline_words()` prologues), which FAIL-OPEN to the factory UI on a mismatch. With `--stock-dir`,
+    `build_ota.py` also pins the MD5 of `libSdCarplay.so`.
 * `persist.sys.wifi.ssid` is not referenced by this firmware. The SSID follows the BT name (`persist.allname.btname`,
-  `sd.db`); both are set to `CatDroid`, verify the AP name on the device.
+  `sd.db`); both are set to `Haval-wireless`, verify the AP name on the device.

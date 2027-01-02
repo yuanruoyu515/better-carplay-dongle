@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
-<title>CatDroid</title>
+<title>Haval-wireless</title>
 <style>
 :root {
   color-scheme: dark;
@@ -691,18 +691,7 @@ dialog::backdrop {
 <body>
 <main class="wrap">
   <header class="hero">
-    <svg class="emblem" viewBox="0 0 64 46" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="lxG" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#F5F5F7"/>
-          <stop offset="55%" stop-color="#D1D1D6"/>
-          <stop offset="100%" stop-color="#8E8E93"/>
-        </linearGradient>
-      </defs>
-      <ellipse cx="32" cy="23" rx="28" ry="19" stroke="url(#lxG)" stroke-width="3.2"/>
-      <path d="M35.5 8.5 L20.5 31.5 C19.4 33.1 20.5 35 22.5 35 H51.5" stroke="url(#lxG)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
-    <h1>CatDroid</h1>
+    <h1>Haval-wireless</h1>
     <div class="meta-row" aria-live="polite">
       <span class="dot" id="statusDot"></span>
       <span id="versionLabel">Reading device info…</span>
@@ -729,7 +718,7 @@ dialog::backdrop {
     <div class="card" id="devicesCard">
       <div class="empty-state">Reading saved devices…</div>
     </div>
-    <p class="card-foot">On the car screen you can also remove any device in place: long-press the touchscreen for 1 s, or hold the touchpad for 1.2 s.</p>
+    <p class="card-foot">On the car screen you can also remove any device in place: long-press the touchscreen for 1 s.</p>
   </section>
 
   <section class="section" aria-label="Run mode and auto-connect">
@@ -767,7 +756,7 @@ dialog::backdrop {
         </span>
       </div>
     </div>
-    <p class="card-foot" id="modeHint">In dual-protocol menu and CarPlay-only modes, any touch or touchpad input during the countdown cancels this auto-connect.</p>
+    <p class="card-foot" id="modeHint">In dual-protocol menu and CarPlay-only modes, any touch input during the countdown cancels this auto-connect.</p>
   </section>
 
   <section class="section" aria-label="Connection and audio settings">
@@ -923,7 +912,7 @@ dialog::backdrop {
       </svg>
       <span>github.com/yuanruoyu515</span>
     </a>
-    <div class="footer-note">Haval Jolion · 1920×720 Dual-Input Custom Firmware</div>
+    <div class="footer-note">Haval Jolion · 1920×720 Touchscreen Custom Firmware</div>
   </footer>
 </main>
 
@@ -1186,11 +1175,11 @@ dialog::backdrop {
       return;
     }
     if (mode === 'aa_only') {
-      el.textContent = 'Android Auto only: the car no longer shows the device menu. To switch back, join the CatDroid hotspot (default password 88888888) and open http://192.168.1.101/.';
+      el.textContent = 'Android Auto only: the car no longer shows the device menu. To switch back, join the Haval-wireless hotspot (default password 12345678) and open ' + location.origin + '/.';
     } else if (mode === 'cp_only') {
       el.textContent = 'CarPlay only: reuses the saved Apple device list and hides Android devices (tap the logo to return to the car UI).';
     } else {
-      el.textContent = 'In dual-protocol menu and CarPlay-only modes, any touch or touchpad input during the countdown cancels this auto-connect.';
+      el.textContent = 'In dual-protocol menu and CarPlay-only modes, any touch input during the countdown cancels this auto-connect.';
     }
   }
 
@@ -1256,7 +1245,7 @@ dialog::backdrop {
     let danger = false;
     if (nextMode === 'aa_only') {
       title = 'Switch to Android Auto only?';
-      desc = 'After the restart the car goes straight into native Android Auto and the device menu is no longer shown. To switch back to the dual-protocol menu or CarPlay, join the dongle hotspot CatDroid (default password 88888888) and open http://192.168.1.101/ (if the phone cannot reach this page while wireless AA is running, disconnect AA first or use another device).';
+      desc = 'After the restart the car goes straight into native Android Auto and the device menu is no longer shown. To switch back to the dual-protocol menu or CarPlay, join the dongle hotspot Haval-wireless (default password 12345678) and open ' + location.origin + '/ (if the phone cannot reach this page while wireless AA is running, disconnect AA first or use another device).';
       okText = 'Switch and restart';
       danger = true;
     } else if (nextMode === 'cp_only') {
@@ -1370,7 +1359,7 @@ dialog::backdrop {
         setModeControlsBusy(false);
         $('btnReturnMenu').disabled = false;
         $('btnReboot').disabled = false;
-        $('versionLabel').textContent = 'Rejoin the CatDroid hotspot, then refresh';
+        $('versionLabel').textContent = 'Rejoin the Haval-wireless hotspot, then refresh';
       }
     }, 1000);
   }
