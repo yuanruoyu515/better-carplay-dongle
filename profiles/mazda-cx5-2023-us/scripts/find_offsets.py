@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Porting helper: inspect an unpacked Boyi AX1800 / Ingenic X1600 rootfs to verify
-whether the binary addresses in src/mazda_menu.c and src/mazda_name.c match your
-dongle's firmware version, and locate symbols if you are porting to a different build.
+Porting helper: inspect an unpacked Boyi AX1800 / Ingenic X1600 rootfs. The hooks find
+their targets at run time (common/fw_resolve.h); use this to look around a firmware
+that the finder does not recognise.
 
 Usage:
   python3 scripts/find_offsets.py /path/to/unpacked/rootfs
@@ -98,8 +98,7 @@ def main():
     print("\n=== sdsdk CoD (0x240408 -> 0x240420) & Targeted Connect Hints ===")
     sdata = open(sdsdk, "rb").read()
     print(f"  AT#CC present: {b'AT#CC' in sdata}, DECAFADE present: {b'00000000DECAFADE' in sdata}")
-    print("\nNext step: compare the addresses above with src/mazda_menu.c and src/mazda_name.c,")
-    print("and verify the 4-instruction prologues via `llvm-objdump -d --start-address=<addr>`.")
+    print("\nNext step: nothing to copy. If the menu log says something is not recognised, extend common/fw_resolve.h.")
 
 
 if __name__ == "__main__":

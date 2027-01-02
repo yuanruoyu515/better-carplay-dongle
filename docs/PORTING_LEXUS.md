@@ -88,19 +88,13 @@
 | **防砖机制** | 原厂 `S32carplay_init` 5 秒 `pidof sdDongle` 看门狗自动清理 `/usr/data/lib/*` | A/B 双分区回滚 + 预检 Fail-Open |
 | **如果你拿 AX1800 NAND 盒子装在雷克萨斯上** | — | 用 `profiles/mazda-cx5-2023-us/` 的打包框架，把 `rx350_render.h` + 触摸/触摸板 HID 钩子 + `AirPlayReceiverSessionStart` 移植过去即可 |
 
-### 核对新版本 AX1800M 协议包的偏移
+### 其它日期的 AX1800M 协议包
 
-如果你的 AX1800M 盒子协议包日期不是 `ax_202610081657.bin`（`sdDongle` MD5 `e5bf9f9cc8d2704d41593494e8c20a8a`），打包脚本会在 MD5 校验阶段自动中止保护你。移植到新日期协议包时只需核对以下符号：
+无需再手动核对偏移：[`common/fw_resolve.h`](../common/fw_resolve.h) 在开机时自动定位全部挂钩点（`sdDongle`、`libSdCommon.so`、`sdsdk`、`libsdvenc.so`），打包脚本也不再因 MD5 不同而中止，只会提示该版本未经核对。
 
-1. `sdDongle`（从你的原厂 `.tar` 解包，用 `llvm-nm -D` 和 `llvm-objdump -d` 查看）：
-   - `cmdHidMsgProcExt`（前 4 条指令）、`getScreenModeFromInitMode`（前 4 条指令）
-   - `AirPlayReceiverSessionStart`（前 4 条指令 + `inSession+0xc0` 的 `clientDeviceID`）
-   - `AirplayClientSendCmdRequestUI`、`FakeAutoImpl::stopAutoExtProcesss` 地址区间、`ts_uuid_arr` / `ts_type_arr` 触摸数组
-2. `libSdCommon.so`：`BtServicePrivate::msgProc` 内两处调用 `prop_set_int("persist.sys.link.type", ...)` 的返回偏移。
-3. `/usr/bin/sdsdk` 与 `/usr/lib/libsdvenc.so`（位于只读 rootfs，AX1800M 多个批次完全一致）：
-   - `sdsdk`：`0x0041847c`（CoD）、`0x0040ebcc`（远程蓝牙名刷新 `beqz -> b`）、`0x004110d0`（`AT#CC`）、`0x004103ac`（`hfp_autoconn`）、`0x00412fd0`（`do_connect_device`）。
-   - `libsdvenc.so`：`h264_soft_new_video_encoder_handle + 0x1b8` 的 `"high" -> "baseline"` 指令。
-4. 全部核对无误后，用 `--skip-md5` 打包并在纯供电 USB 口先验证开机日志（`rx350_menu.log` 显示全部 trampoline `installed` 且 `ACTIVE`）再上车。
+1. 直接用你自己的原厂协议包打包（`--stock-tar` 或 `--stock-dir`）。
+2. 首次请在纯供电 USB 口开机，确认 `rx350_menu.log` 中有 `fw: resolved ...`（各项不为 0）和 `ACTIVE`，再上车。
+3. 若某个必需挂钩点没有被识别，盒子会直接运行原厂 UI，日志会写明缺少哪一项。
 
 ---
 

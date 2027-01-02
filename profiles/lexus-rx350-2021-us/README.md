@@ -57,7 +57,7 @@ swift scripts/build_assets.swift \
   --out "build/assets"
 
 # 2) 交叉编译 MIPS32r2 硬浮点动态库与安全启动器（GLIBC 2.17）
-CFLAGS=(-target mipsel-linux-gnueabihf.2.17 -mcpu=mips32r2 -O2 -s -Wall -Wextra)
+CFLAGS=(-target mipsel-linux-gnueabihf.2.17 -mcpu=mips32r2 -O2 -s -Wall -Wextra -I../../common)
 zig cc "${CFLAGS[@]}" -shared -fPIC src/rx350_name.c -ldl -o build/mips/librx350_name.so
 zig cc "${CFLAGS[@]}" -shared -fPIC src/rx350_menu.c -lpthread -ldl -lm -o build/mips/librx350_menu.so
 zig cc "${CFLAGS[@]}" src/sdsdk_launcher.c -o build/mips/sdsdk

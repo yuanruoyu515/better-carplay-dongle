@@ -66,6 +66,6 @@
 
 两套方案均经过独立盲审与全链路加固：
 - **自动释放 `x264` 与画布 RAM**：空闲 12 秒或进入实况后销毁 `x264` 与 RGBA 画布（归还约 10–12 MiB RAM），固定前 6–8 槽位保留空闲焦点 IDR 缓存。
-- **全链路 Fail-Open 防砖**：预检所有资源边界、`libsdvenc.so` 偏移与全部 trampoline 原指令；`custom_sr_init` 同步初始化编码器并在失败时通过重定位原函数桩干净回退原厂 UI 与 HID。
+- **全链路 Fail-Open 防砖**：预检所有资源边界，并由 `common/fw_resolve.h` 在开机时定位 `libsdvenc.so` 与全部挂钩点（未唯一匹配即回退）；`custom_sr_init` 同步初始化编码器并在失败时通过重定位原函数桩干净回退原厂 UI 与 HID。
 - **AA 断连看门狗**：独立父进程线程监听 `FakeAuto` 退出点与 `sys.auto.connect.state`（12s / 20s 宽限期，首次冷启 60s），超时直接 `prop_set_int` + 写属性 + `sync()` + `reboot(RB_AUTOBOOT)` 避免大进程 `fork()` OOM。
 - **Web 后台与 CGI 安全**：所有写操作 CGI 强制 `POST` + 动态/白名单 `HTTP_HOST` 与同源 `Origin` 校验；前端本地刷机预检 AX1800 头/MD5 或 USTAR 校验和/路径穿越，完整支持 Safari 与 Chrome 浏览器本地文件读取。
