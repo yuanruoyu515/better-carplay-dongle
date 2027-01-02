@@ -11,7 +11,7 @@ default hotspot `smartBox-XXXX`, default admin page `192.168.1.101` (some units 
 > [`OFFSETS_JOLION.md`](OFFSETS_JOLION.md)); items that can only be settled in the car are marked `TODO(car-tune)` in the
 > sources. Please report results for other `AX1800M` packs via a PR or issue.
 >
-> **Known issue:** after Android Auto ends, the dongle does not return to the menu by itself. Use the web admin or replug it.
+> **Not yet car-tested:** the automatic return to the menu after Android Auto ends, and the live status text.
 
 Target protocol pack: stock `202503272203CA`. This profile is ported from the
 [Lexus RX350 profile](../lexus-rx350-2021-us/) (pack `202610081657`); the on-device menu logic is the same, but this
@@ -23,12 +23,16 @@ pack splits `sdDongle` into shared libraries, so hook addresses are resolved at 
   dongle at `1920x720` and encoded with the stock `libsdvenc` x264.
 - Tap a saved device to connect, tap again to cancel, long-press 1 s to remove it in place, tap the logo to return to
   the car's own UI.
+- Live status next to the spinner while connecting (`Connecting…`, `Phone connected…`, `Starting Android Auto…`).
+- Returns to the menu about 12 s after Android Auto ends (20 s if the phone is still on Bluetooth), plus the restart.
 - Optional single-protocol modes (CarPlay only / Android Auto only) and a boot countdown that auto-connects the last
   device.
 - Live device-name sync (Bluetooth remote name refresh, iOS `clientName`), Car Audio Class of Device, targeted
   Bluetooth reconnect.
 - A dark-mode web admin at `http://192.168.1.101/` (English): modes, audio/Wi-Fi settings, saved devices, log export,
   local firmware update.
+- The web admin cannot be opened on the phone that is running wireless Android Auto: Android keeps that Wi-Fi link for
+  Android Auto. Use another device, or open it from the device menu.
 - Non-destructive: only files under `/usr/data/lib/` change. The rootfs and kernel are untouched, and the stock
   `S32carplay_init` 5 s watchdog removes the overlay if `sdDongle` crashes.
 
@@ -36,7 +40,7 @@ pack splits `sdDongle` into shared libraries, so hook addresses are resolved at 
 
 | Area | RX350 | Jolion |
 |---|---|---|
-| Screen | 800x480 | 1920x720 (`jolion_render.h`: `RX_W/RX_H`, layout scaled 1.45x, frame cache 16) |
+| Screen | 800x480 | 1920x720 (`jolion_render.h`: `RX_W/RX_H`, layout scaled 1.45x, frame cache 32, pre-encoded while idle) |
 | Hook targets | absolute addresses in one non-PIE `sdDongle` | resolved at run time in `libSdCarplay.so` / `libAirPlay.so` / `libCoreUtils.so` (`dlsym` + load base + file offset); PIC prologue stubs built at run time |
 | `sdsdk` / `libSdCommon.so` / `libsdvenc.so` | fixed offsets | re-found, see `OFFSETS_JOLION.md` |
 | UI language | Chinese + English | English |

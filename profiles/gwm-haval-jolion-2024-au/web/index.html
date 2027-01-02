@@ -617,8 +617,25 @@ dialog::backdrop {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 50;
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
 }
+
+.toast.busy::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 9px;
+  vertical-align: -1px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: toast-spin 800ms linear infinite;
+}
+
+@keyframes toast-spin { to { transform: rotate(360deg); } }
 
 .toast.show {
   opacity: 1;
@@ -671,6 +688,7 @@ dialog::backdrop {
     transition: none;
   }
   .btn:active, .gh-link:active { transform: none; }
+  .toast.busy::before { animation-duration: 3s; }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -858,6 +876,7 @@ dialog::backdrop {
         <p><strong>Audio delay</strong>: lower values keep audio and video tighter, but too low can cause crackling. 600–1000 ms recommended.</p>
         <p><strong>Force display</strong>: when on, the head unit switches to the dongle menu / CarPlay screen at ignition.</p>
         <p><strong>Background mode</strong>: leave off to show the device menu; turn on only when troubleshooting a black or corrupted head unit screen.</p>
+        <p><strong>Page will not open during wireless Android Auto</strong>: Android reserves that Wi-Fi link for Android Auto, so the browser on the same phone cannot reach the dongle. Use another device, or disconnect Android Auto, let the car return to the device menu, then join the hotspot by hand.</p>
         <p><strong>Share car GPS</strong>: passes the car's GNSS position to the phone for better accuracy in car parks and under overpasses.</p>
       </div>
     </details>
@@ -884,7 +903,7 @@ dialog::backdrop {
       <button type="button" class="row row-btn" id="btnExportLogs">
         <div>
           <div class="row-title">Export diagnostic logs</div>
-          <div class="row-sub">Download /usr/data/log as an archive</div>
+          <div class="row-sub">Includes the logs of the last few starts, so you can export after driving</div>
         </div>
         <span style="color:var(--text-tertiary);font-size:0.85rem">ZIP</span>
       </button>
@@ -940,14 +959,23 @@ dialog::backdrop {
   let curOpMode = 'menu';
   let curAutoConnDelay = '0';
 
-  function showToast(msg, duration = 2200) {
+  /* duration 0 = stays until the next message; busy = show a small spinner next to the text */
+  function showToast(msg, duration = 2200, busy = false) {
     const el = $('toast');
     el.textContent = msg;
+    el.classList.toggle('busy', busy);
     el.classList.add('show');
     clearTimeout(toastTimer);
     if (duration > 0) {
       toastTimer = setTimeout(() => el.classList.remove('show'), duration);
     }
+  }
+
+  /* Every request gets a time limit: without one, a phone that has left the hotspot waits for minutes with no message */
+  function request(url, opts = {}, ms = 8000) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    return fetch(url, { ...opts, signal: ctl.signal }).finally(() => clearTimeout(timer));
   }
 
   // Native <dialog> confirmation with Safari closedby="any" fallback
@@ -1010,7 +1038,7 @@ dialog::backdrop {
 
   async function loadSystemInfo() {
     try {
-      const res = await fetch('/cgi-bin/getversion.cgi', { cache: 'no-store' });
+      const res = await request('/cgi-bin/getversion.cgi', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const kv = parseKV(await res.text());
       $('statusDot').classList.remove('offline');
@@ -1094,8 +1122,9 @@ dialog::backdrop {
           okText: 'Remove',
           danger: true,
           onConfirm: async () => {
+            showToast('Removing…', 0, true);
             try {
-              const r = await fetch('/cgi-bin/devices.cgi?del=' + encodeURIComponent(item.mac), {
+              const r = await request('/cgi-bin/devices.cgi?del=' + encodeURIComponent(item.mac), {
                 method: 'POST',
                 cache: 'no-store'
               });
@@ -1116,7 +1145,7 @@ dialog::backdrop {
 
   async function loadDevices() {
     try {
-      const res = await fetch('/cgi-bin/devices.cgi?_t=' + Date.now(), { cache: 'no-store' });
+      const res = await request('/cgi-bin/devices.cgi?_t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error();
       renderDevices(await res.text());
     } catch {
@@ -1205,7 +1234,7 @@ dialog::backdrop {
     }
     const seq = ++modeReqSeq;
     try {
-      const res = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), {
+      const res = await request('/cgi-bin/config.cgi?_t=' + Date.now(), {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-cache' }
       });
@@ -1258,11 +1287,13 @@ dialog::backdrop {
       okText,
       danger,
       onConfirm: async () => {
+        setModeControlsBusy(true);
+        showToast(`Saving "${MODE_LABELS[nextMode]}"…`, 0, true);
         try {
           modeReqSeq++;
           if (modeRetryTimer) { clearTimeout(modeRetryTimer); modeRetryTimer = null; }
           const url = `/cgi-bin/config.cgi?mode=${encodeURIComponent(nextMode)}&reboot=1&_t=${Date.now()}`;
-          const r = await fetch(url, { method: 'POST', cache: 'no-store' });
+          const r = await request(url, { method: 'POST', cache: 'no-store' });
           if (!r.ok) throw new Error();
           curOpMode = nextMode;
           modeConfigLoaded = true;
@@ -1272,10 +1303,10 @@ dialog::backdrop {
           $('btnReturnMenu').disabled = true;
           $('btnReboot').disabled = true;
           setModeControlsBusy(true);
-          showToast('Mode saved, restarting…', 3500);
           waitReconnect('Switching mode', null);
         } catch {
-          showToast('Switch failed, check the hotspot connection');
+          setModeControlsBusy(false);
+          showToast('Switch failed, check the hotspot connection', 5000);
         }
       }
     });
@@ -1286,6 +1317,7 @@ dialog::backdrop {
   }
   $('btnRefreshMode').addEventListener('click', async () => {
     $('modeStatusSub').textContent = 'Refreshing…';
+    showToast('Refreshing…', 0, true);
     const ok = await loadModeConfig(0);
     showToast(ok ? `Synced: ${MODE_LABELS[curOpMode]}` : 'Refresh failed, check the hotspot connection');
   });
@@ -1294,10 +1326,11 @@ dialog::backdrop {
     if (!modeConfigLoaded) return;
     const nextDelay = $('autoConnDelay').value;
     const prevDelay = curAutoConnDelay;
+    showToast('Saving…', 0, true);
     try {
       modeReqSeq++;
       const url = `/cgi-bin/config.cgi?autoconn_delay=${encodeURIComponent(nextDelay)}&reboot=0&_t=${Date.now()}`;
-      const r = await fetch(url, { method: 'POST', cache: 'no-store' });
+      const r = await request(url, { method: 'POST', cache: 'no-store' });
       if (!r.ok) throw new Error();
       curAutoConnDelay = nextDelay;
       showToast(nextDelay === '0' ? 'Auto-connect off (applies from next boot)' : `Auto-connect ${nextDelay} s after boot (applies from next boot)`);
@@ -1317,21 +1350,26 @@ dialog::backdrop {
     setModeControlsBusy(true);
     let sec = 18;
     $('statusDot').classList.add('offline');
-    $('versionLabel').textContent = `${label} (about ${sec}s)`;
+    /* Shown both at the top and in the floating bar, so it is visible wherever the page is scrolled to */
+    const progress = (text, busy = true) => {
+      $('versionLabel').textContent = text;
+      showToast(text, busy ? 0 : 8000, busy);
+    };
+    progress(`${label}… about ${sec} s`);
     reconnectTimer = setInterval(async () => {
       sec--;
       if (sec > 0) {
-        $('versionLabel').textContent = `${label} (about ${sec}s)`;
+        progress(`${label}… about ${sec} s`);
       } else {
-        $('versionLabel').textContent = 'Reconnecting…';
+        progress('Reconnecting to the dongle…');
       }
       if (sec <= 11 && !reconnectInFlight) {
         reconnectInFlight = true;
         try {
-          const r = await fetch('/cgi-bin/config.cgi?_t=' + Date.now(), {
+          const r = await request('/cgi-bin/config.cgi?_t=' + Date.now(), {
             cache: 'no-store',
             headers: { 'Cache-Control': 'no-cache' }
-          });
+          }, 3000);
           if (r.ok) {
             const data = await r.json();
             if (data && typeof data.mode === 'string') {
@@ -1359,7 +1397,7 @@ dialog::backdrop {
         setModeControlsBusy(false);
         $('btnReturnMenu').disabled = false;
         $('btnReboot').disabled = false;
-        $('versionLabel').textContent = 'Rejoin the Haval-wireless hotspot, then refresh';
+        progress('Rejoin the Haval-wireless hotspot, then refresh this page', false);
       }
     }, 1000);
   }
@@ -1368,9 +1406,9 @@ dialog::backdrop {
     const doReturn = async () => {
       $('btnReturnMenu').disabled = true;
       $('btnReboot').disabled = true;
-      showToast('Resetting and returning to the dual-protocol menu…', 3500);
+      showToast('Returning to the main menu…', 0, true);
       try {
-        await fetch('/cgi-bin/return_menu.cgi', { method: 'POST', cache: 'no-store' });
+        await request('/cgi-bin/return_menu.cgi', { method: 'POST', cache: 'no-store' });
       } catch {}
       waitReconnect('Returning to the main menu', 'Dongle restarted into the dual-protocol menu');
     };
@@ -1389,9 +1427,9 @@ dialog::backdrop {
   $('btnReboot').addEventListener('click', async () => {
     $('btnReturnMenu').disabled = true;
     $('btnReboot').disabled = true;
-    showToast('Restarting the dongle…', 3500);
+    showToast('Restarting the dongle…', 0, true);
     try {
-      await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' });
+      await request('/cgi-bin/reboot.cgi', { cache: 'no-store' });
     } catch {}
     waitReconnect('Restarting', 'Dongle restarted');
   });
@@ -1402,8 +1440,9 @@ dialog::backdrop {
               `&delayTimer=${encodeURIComponent($('delayTimer').value)}` +
               `&showui=${encodeURIComponent($('showUi').value)}` +
               `&car_gps=${encodeURIComponent($('carGps').value)}&`;
+    showToast('Saving…', 0, true);
     try {
-      const r = await fetch('/cgi-bin/setprop.cgi?' + q, { cache: 'no-store' });
+      const r = await request('/cgi-bin/setprop.cgi?' + q, { cache: 'no-store' });
       if (!r.ok) throw new Error();
       showToast('Settings saved');
     } catch {
@@ -1412,24 +1451,27 @@ dialog::backdrop {
   }
 
   $('audioRate').addEventListener('change', async () => {
+    showToast('Saving…', 0, true);
     try {
-      const r = await fetch(`/cgi-bin/audioselect.cgi?audio_rate=${encodeURIComponent($('audioRate').value)}&`, { cache: 'no-store' });
+      const r = await request(`/cgi-bin/audioselect.cgi?audio_rate=${encodeURIComponent($('audioRate').value)}&`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
       showToast('Audio stream mode saved');
     } catch { showToast('Save failed'); }
   });
 
   $('audioDelay').addEventListener('change', async () => {
+    showToast('Saving…', 0, true);
     try {
-      const r = await fetch(`/cgi-bin/setprop.cgi?audio_delay=${encodeURIComponent($('audioDelay').value)}&`, { cache: 'no-store' });
+      const r = await request(`/cgi-bin/setprop.cgi?audio_delay=${encodeURIComponent($('audioDelay').value)}&`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
       showToast('Audio delay saved');
     } catch { showToast('Save failed'); }
   });
 
   $('autoDisplay').addEventListener('change', async () => {
+    showToast('Saving…', 0, true);
     try {
-      const r = await fetch(`/cgi-bin/setprop.cgi?auto_display=${encodeURIComponent($('autoDisplay').value)}&`, { cache: 'no-store' });
+      const r = await request(`/cgi-bin/setprop.cgi?auto_display=${encodeURIComponent($('autoDisplay').value)}&`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
       showToast('Force display saved');
     } catch { showToast('Save failed'); }
@@ -1443,7 +1485,7 @@ dialog::backdrop {
   // Maintenance actions
   $('btnExportLogs').addEventListener('click', () => {
     const id = 'jolion_' + Date.now();
-    showToast('Packaging logs for download…');
+    showToast('Packaging logs, the download starts in a few seconds…', 6000, true);
     const a = document.createElement('a');
     a.href = `/cgi-bin/minizip.cgi?logID=${encodeURIComponent(id)}&`;
     a.download = `${id}.zip`;
@@ -1454,7 +1496,7 @@ dialog::backdrop {
 
   $('btnSwitchP2p').addEventListener('click', async () => {
     try {
-      await fetch('/cgi-bin/switch_p2p.cgi', { cache: 'no-store' });
+      await request('/cgi-bin/switch_p2p.cgi', { cache: 'no-store' });
       showToast('P2P channel switched');
     } catch {
       showToast('Switch command sent');
@@ -1469,7 +1511,7 @@ dialog::backdrop {
       danger: true,
       onConfirm: async () => {
         try {
-          await fetch('/cgi-bin/factoryreset.cgi?wifi_channel=36&delayTimer=0&', { cache: 'no-store' });
+          await request('/cgi-bin/factoryreset.cgi?wifi_channel=36&delayTimer=0&', { cache: 'no-store' });
           showToast('Factory reset done');
           setTimeout(loadSystemInfo, 1500);
         } catch {
@@ -1693,7 +1735,7 @@ dialog::backdrop {
       fill.style.width = '100%';
       status.textContent = 'Flashed. Restarting into the new firmware…';
       showToast('Firmware updated, restarting', 4000);
-      try { await fetch('/cgi-bin/reboot.cgi', { cache: 'no-store' }); } catch {}
+      try { await request('/cgi-bin/reboot.cgi', { cache: 'no-store' }); } catch {}
       waitReconnect('Starting new firmware');
     } catch (err) {
       status.textContent = 'Update aborted: ' + (err && err.message ? err.message : 'unknown error');
