@@ -16,6 +16,7 @@
 
 [![Mazda Verified](https://img.shields.io/badge/Real%20Car%20Tested-2023%20Mazda%20CX--5%20(US)%20%E2%9C%93-30D158?style=flat-square&logo=mazda&logoColor=white)](profiles/mazda-cx5-2023-us/)
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
+[![Jolion AA Tested](https://img.shields.io/badge/AA%20Car--Tested-2024%20GWM%20Haval%20Jolion%20Pro%20(AU)%20%E2%9C%93-30D158?style=flat-square)](profiles/gwm-haval-jolion-2024-au/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#two-production-ready-drop-in-profiles)
 [![Release](https://img.shields.io/badge/Release-v2.2.0%20(MZ20%20%2B%20RX4)-F5F5F7?style=flat-square)](#two-production-ready-drop-in-profiles)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
@@ -40,16 +41,16 @@ The project now ships **two mature, real-car-verified drop-in vehicle profiles**
 
 Prebuilt release kits (no Zig or Swift toolchain required — just supply your own stock backup and pack/flash in 1 minute) are published under [GitHub Releases (`v2.2.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases):
 
-| Comparison | **2021 US Lexus RX350 Base (`20261008RX4`)** | **2023 US Mazda CX-5 (`202603131337MZ20`)** |
-| :--- | :--- | :--- |
-| **Profile Directory** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) |
-| **Real-Car Status** | **Real-Car Verified ✓** (+ independent blind audit) | **Real-Car Verified ✓** (+ dual independent blind audits) |
-| **Head Unit Display** | 8" **`800 × 480 @ 30fps`** (Toyota `special_count=1`) | 10.25" **`1280 × 480`** Mazda Connect |
-| **Input Ergonomics** | **Direct Touchscreen + Remote Touch Touchpad + D-Pad**<br>Tap floating **Lexus emblem** directly to return to OEM Home | **Commander Rotary Knob**<br>Circular wrap-around navigation |
-| **Tested Dongle Hardware** | **Boyi/Suding `AX1800M` SPI NOR** (Ingenic X1600 + AIC8800D80, `custom:suding` / `dingdingchuangzhan-smartBox`, stock SSID `smartBox-XXXX`, stock IP `192.168.1.101`, flashed SSID `Lexus-wireless`) | **Boyi `AX1800` SPI NAND** (Ingenic X1600, e.g. Jemluse `CTT168-1` / Boyi `BY969D`, `custom:boyiC`, stock IP `192.168.18.9`, flashed SSID `Mazda-wireless`) |
-| **OTA Safety** | **App-layer USTAR `.tar`** into `/usr/data/lib/` (0% brick risk) | **A/B SquashFS partition OTA** (100% stock rollback) |
-| **Key Capabilities** | Full Wireless CarPlay + Android Auto support, unified MRU sorting, press-again instant cancel, 1.0s long-press remove, **dual-layer live device name sync (Bluetooth + CarPlay)**, automatic return to menu after AA disconnect | Full Wireless CarPlay + Android Auto support, unified MRU sorting, circular knob wrap, 4-layer instant cancel, 1.2s long-press remove, **dual-layer live device name sync (Bluetooth + CarPlay)**, automatic return after AA disconnect, car GPS passthrough |
-| **Brand Porting Guide** | **[Lexus & Toyota Porting Guide](docs/PORTING_LEXUS.md)** | **[Mazda Porting Guide](docs/PORTING.md)** |
+| Comparison | **2021 US Lexus RX350 Base (`20261008RX4`)** | **2023 US Mazda CX-5 (`202603131337MZ20`)** | **2024 AU GWM Haval Jolion Pro (`20250327JL1`)** |
+| :--- | :--- | :--- | :--- |
+| **Profile Directory** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) | [`profiles/gwm-haval-jolion-2024-au/`](profiles/gwm-haval-jolion-2024-au/) |
+| **Real-Car Status** | **Real-Car Verified ✓** (+ independent blind audit) | **Real-Car Verified ✓** (+ dual independent blind audits) | **Android Auto car-tested ✓**<br>CarPlay not yet car-tested |
+| **Head Unit Display** | 8" **`800 × 480 @ 30fps`** (Toyota `special_count=1`) | 10.25" **`1280 × 480`** Mazda Connect | 12.3" **`1920 × 720`** (Harman `GWMV2HH`) |
+| **Input Ergonomics** | **Direct Touchscreen + Remote Touch Touchpad + D-Pad**<br>Tap floating **Lexus emblem** directly to return to OEM Home | **Commander Rotary Knob**<br>Circular wrap-around navigation | **Direct Touchscreen**<br>Tap the floating **Haval emblem** to return to the OEM UI |
+| **Tested Dongle Hardware** | **Boyi/Suding `AX1800M` SPI NOR** (Ingenic X1600 + AIC8800D80, `custom:suding` / `dingdingchuangzhan-smartBox`, stock SSID `smartBox-XXXX`, stock IP `192.168.1.101`, flashed SSID `Lexus-wireless`) | **Boyi `AX1800` SPI NAND** (Ingenic X1600, e.g. Jemluse `CTT168-1` / Boyi `BY969D`, `custom:boyiC`, stock IP `192.168.18.9`, flashed SSID `Mazda-wireless`) | **Boyi/Suding `AX1800M` SPI NOR, split-library build `202503272203CA`** (`custom:suding`, IP `192.168.1.101` or `192.168.200.1`, flashed SSID `Haval-wireless`) |
+| **OTA Safety** | **App-layer USTAR `.tar`** into `/usr/data/lib/` (0% brick risk) | **A/B SquashFS partition OTA** (100% stock rollback) | **App-layer USTAR `.tar`** into `/usr/data/lib/` |
+| **Key Capabilities** | Full Wireless CarPlay + Android Auto support, unified MRU sorting, press-again instant cancel, 1.0s long-press remove, **dual-layer live device name sync (Bluetooth + CarPlay)**, automatic return to menu after AA disconnect | Full Wireless CarPlay + Android Auto support, unified MRU sorting, circular knob wrap, 4-layer instant cancel, 1.2s long-press remove, **dual-layer live device name sync (Bluetooth + CarPlay)**, automatic return after AA disconnect, car GPS passthrough | Dual-protocol menu ported from the RX350 profile, hooks resolved at run time; live CarPlay name sync is opt-in |
+| **Brand Porting Guide** | **[Lexus & Toyota Porting Guide](docs/PORTING_LEXUS.md)** | **[Mazda Porting Guide](docs/PORTING.md)** | [Offset map](profiles/gwm-haval-jolion-2024-au/OFFSETS_JOLION.md) |
 
 ---
 
@@ -96,6 +97,7 @@ Both profiles include a zero-CDN, offline-ready minimalist dark-mode Web Console
 Both profiles now share complete core feature parity (dual protocol, live device name sync, MRU sorting, instant cancel, inline delete, AA auto-return, and dark Web Console). When adapting to **another car brand**, **first choose your starting profile by your dongle's hardware platform**:
 
 - Dongle Admin IP is **`http://192.168.1.101/` (or `192.168.200.1`, `AX1800M` SPI NOR)** → Start from [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) (includes touchscreen + touchpad + rotary support; set `RX350_HOST=192.168.200.1` when flashing `192.168.200.1` units)
+- Split-library `AX1800M` builds (small ~75 KB `sdDongle`, CarPlay code in `libSdCarplay.so`, e.g. `202503272203CA`) → Start from [`profiles/gwm-haval-jolion-2024-au/`](profiles/gwm-haval-jolion-2024-au/) (hooks resolved at run time; admin IP may be `192.168.200.1`)
 - Dongle Admin IP is **`http://192.168.18.9/` (`AX1800` SPI NAND)** → Start from [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) (reuse `rx350_menu.c`'s touch handler if your head unit has a touchscreen)
 
 | Brand Family | Covered Models & Topics | Guide |

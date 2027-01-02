@@ -16,6 +16,7 @@
 
 [![Mazda Verified](https://img.shields.io/badge/Real%20Car%20Tested-2023%20Mazda%20CX--5%20(US)%20%E2%9C%93-30D158?style=flat-square&logo=mazda&logoColor=white)](profiles/mazda-cx5-2023-us/)
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
+[![Jolion AA Tested](https://img.shields.io/badge/AA%20Car--Tested-2024%20GWM%20Haval%20Jolion%20Pro%20(AU)%20%E2%9C%93-30D158?style=flat-square)](profiles/gwm-haval-jolion-2024-au/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#核心特性)
 [![Release](https://img.shields.io/badge/Release-v2.2.0%20(MZ20%20%2B%20RX4)-F5F5F7?style=flat-square)](#两套开箱即用成熟方案)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
@@ -40,16 +41,16 @@
 
 在 [GitHub Releases (`v2.2.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 中均提供 **免装编译器的预编译套件**（自备原厂备份包即可 1 分钟打包刷入），源码分别独立归档在 `profiles/` 下：
 
-| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX4`)** | **2023 美版 Mazda CX-5 (`202603131337MZ20`)** |
-| :--- | :--- | :--- |
-| **方案目录** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) |
-| **实车验证状态** | **真车验证通过 ✓**（多轮实车 + 独立代码盲审） | **真车验证通过 ✓**（多轮实车 + 双轮独立盲审） |
-| **车机屏幕** | 8 英寸 **`800 × 480 @ 30fps`**（Toyota `special_count=1`） | 10.25 英寸 **`1280 × 480`** Mazda Connect |
-| **交互方式** | **直触屏 + Remote Touch 触摸板 + 方向键/按键**<br>直接点悬浮 **Lexus 车标** 回原车界面（无冗余文字） | **纯中控 Commander 旋钮**<br>顺/逆时针首尾循环遍历 |
-| **实测盒子硬件（底层）** | **Boyi/Suding `AX1800M` SPI NOR**（Ingenic X1600 + AIC8800D80，`custom:suding` / `dingdingchuangzhan-smartBox`，原厂默认热点 `smartBox-XXXX`，后台 `192.168.1.101`，刷后热点 `Lexus-wireless`） | **Boyi `AX1800` SPI NAND**（Ingenic X1600，Jemluse `CTT168-1` / 博易 `BY969D` 等，`custom:boyiC`，原厂后台 `192.168.18.9`，刷后热点 `Mazda-wireless`） |
-| **OTA 刷写机制** | **纯应用层 USTAR `.tar`**（仅解压 `/usr/data/lib/`，0% 变砖风险） | **A/B 双分区 SquashFS 镜像**（100% 支持原厂回滚） |
-| **核心能力** | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、原位再点秒撤、1.0s 长按删设备、**蓝牙与 CarPlay 双层实时设备名同步**、AA 断连自动回选单 | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、旋钮首尾循环、四层原位秒撤、1.2s 长按删设备、**蓝牙与 CarPlay 双层实时设备名同步**、AA 断连自动回选单、原车 GPS 透传 |
-| **同品牌移植指南** | **[雷克萨斯 / 丰田全系移植指南](docs/PORTING_LEXUS.md)** | **[马自达全系移植指南](docs/PORTING.md)** |
+| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX4`)** | **2023 美版 Mazda CX-5 (`202603131337MZ20`)** | **2024 澳版 GWM Haval Jolion Pro (`20250327JL1`)** |
+| :--- | :--- | :--- | :--- |
+| **方案目录** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) | [`profiles/gwm-haval-jolion-2024-au/`](profiles/gwm-haval-jolion-2024-au/) |
+| **实车验证状态** | **真车验证通过 ✓**（多轮实车 + 独立代码盲审） | **真车验证通过 ✓**（多轮实车 + 双轮独立盲审） | **Android Auto 实车验证通过 ✓**<br>CarPlay 尚未实车验证 |
+| **车机屏幕** | 8 英寸 **`800 × 480 @ 30fps`**（Toyota `special_count=1`） | 10.25 英寸 **`1280 × 480`** Mazda Connect | 12.3 英寸 **`1920 × 720`**（Harman `GWMV2HH`） |
+| **交互方式** | **直触屏 + Remote Touch 触摸板 + 方向键/按键**<br>直接点悬浮 **Lexus 车标** 回原车界面（无冗余文字） | **纯中控 Commander 旋钮**<br>顺/逆时针首尾循环遍历 | **直触屏**<br>点悬浮 **Haval 车标** 回原车界面 |
+| **实测盒子硬件（底层）** | **Boyi/Suding `AX1800M` SPI NOR**（Ingenic X1600 + AIC8800D80，`custom:suding` / `dingdingchuangzhan-smartBox`，原厂默认热点 `smartBox-XXXX`，后台 `192.168.1.101`，刷后热点 `Lexus-wireless`） | **Boyi `AX1800` SPI NAND**（Ingenic X1600，Jemluse `CTT168-1` / 博易 `BY969D` 等，`custom:boyiC`，原厂后台 `192.168.18.9`，刷后热点 `Mazda-wireless`） | **Boyi/Suding `AX1800M` SPI NOR，拆分动态库版本 `202503272203CA`**（`custom:suding`，后台 `192.168.1.101` 或 `192.168.200.1`，刷后热点 `Haval-wireless`） |
+| **OTA 刷写机制** | **纯应用层 USTAR `.tar`**（仅解压 `/usr/data/lib/`，0% 变砖风险） | **A/B 双分区 SquashFS 镜像**（100% 支持原厂回滚） | **纯应用层 USTAR `.tar`**（仅解压 `/usr/data/lib/`） |
+| **核心能力** | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、原位再点秒撤、1.0s 长按删设备、**蓝牙与 CarPlay 双层实时设备名同步**、AA 断连自动回选单 | 支持无线 CarPlay + Android Auto 双协议、统一 MRU 排序、旋钮首尾循环、四层原位秒撤、1.2s 长按删设备、**蓝牙与 CarPlay 双层实时设备名同步**、AA 断连自动回选单、原车 GPS 透传 | 移植自 RX350 方案的双协议选单，Hook 地址运行时解析；CarPlay 实时设备名同步默认关闭、可选开启 |
+| **同品牌移植指南** | **[雷克萨斯 / 丰田全系移植指南](docs/PORTING_LEXUS.md)** | **[马自达全系移植指南](docs/PORTING.md)** | [偏移对照表](profiles/gwm-haval-jolion-2024-au/OFFSETS_JOLION.md) |
 
 ---
 
@@ -97,6 +98,7 @@
 两套方案底层能力已完全对齐。如果你希望移植到**其他车型或任意其他汽车品牌**，**先按你手里盒子的硬件平台选起点目录**，再调整分辨率、车标与交互方式：
 
 - 手里的盒子后台在 **`http://192.168.1.101/`（或 `192.168.200.1`，`AX1800M` SPI NOR）** → 以 [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) 为起点（自带触屏 + 触摸板 + 旋钮支持；刷机可通过 `RX350_HOST=192.168.200.1` 指定 IP）
+- **拆分动态库的 `AX1800M` 版本**（`sdDongle` 仅约 75 KB，CarPlay 逻辑位于 `libSdCarplay.so`，如 `202503272203CA`）→ 以 [`profiles/gwm-haval-jolion-2024-au/`](profiles/gwm-haval-jolion-2024-au/) 为起点（运行时解析 Hook 地址；后台可能为 `192.168.200.1`）
 - 手里的盒子后台在 **`http://192.168.18.9/`（`AX1800` SPI NAND）** → 以 [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) 为起点（若你的车机带触屏，可直接复用 `rx350_menu.c` 的触屏命中逻辑）
 
 | 目标品牌 / 车系 | 覆盖范围 | 移植手册 |
@@ -120,6 +122,9 @@ better-carplay-dongle/
 │   │   ├── web/                           # 暗黑后台 + 动态 IP 安全 CGI
 │   │   ├── scripts/                       # build_assets.swift, build_ota.py, flash_ota.py
 │   │   └── assets/                        # Lexus 车标与 CarPlay/AA 图标
+│   ├── gwm-haval-jolion-2024-au/          # 2024 澳版 GWM Haval Jolion Pro (JL1 / AX1800M 拆分动态库，AA 实车验证)
+│   │   ├── OFFSETS_JOLION.md              # 拆分动态库偏移对照表
+│   │   └── src/ web/ scripts/ assets/     # 结构同 RX350 方案
 │   └── mazda-cx5-2023-us/                 # 成熟方案 2：2023 美版 Mazda CX-5 (MZ20 / AX1800 SPI NAND)
 │       ├── README.md                      # 预编译包 & 源码编译速查
 │       ├── src/                           # mazda_menu.c, mazda_render_v4.h, mazda_name.c
