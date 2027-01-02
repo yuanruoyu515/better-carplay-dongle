@@ -1,6 +1,10 @@
 <div align="center">
 
-<img src="docs/images/banner-better-carplay-dongle-v2.png" alt="Better CarPlay Dongle — 开源双协议 CarPlay & Android Auto 定制固件（马自达 CX-5 + 雷克萨斯 RX350 双实车方案）" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png" />
+  <img src="docs/images/banner-light.png" alt="Better CarPlay Dongle — 开源双协议 CarPlay & Android Auto 定制固件" width="100%" />
+</picture>
 
 # Better CarPlay Dongle
 
@@ -14,10 +18,10 @@
 [![Lexus Verified](https://img.shields.io/badge/Real%20Car%20Tested-2021%20Lexus%20RX350%20Base%20(US)%20%E2%9C%93-30D158?style=flat-square)](profiles/lexus-rx350-2021-us/)
 [![Jolion Verified](https://img.shields.io/badge/Real%20Car%20Tested-2024%20GWM%20Haval%20Jolion%20Pro%20(AU)%20%E2%9C%93-30D158?style=flat-square)](profiles/gwm-haval-jolion-2024-au/)
 [![Dual Protocol](https://img.shields.io/badge/Protocols-Wireless%20CarPlay%20%2B%20Android%20Auto-0A84FF?style=flat-square)](#核心特性)
-[![Release](https://img.shields.io/badge/Release-v2.1.0%20(MZ19%20%2B%20RX3)-F5F5F7?style=flat-square)](#两套开箱即用成熟方案)
+[![Release](https://img.shields.io/badge/Release-v2.2.0%20(MZ20%20%2B%20RX4)-F5F5F7?style=flat-square)](#两套开箱即用成熟方案)
 [![License](https://img.shields.io/badge/License-MIT-636366?style=flat-square)](LICENSE)
 
-[两套成熟方案](#两套开箱即用成熟方案) · [雷克萨斯 RX350 方案](#方案一2021-美版-lexus-rx350-baserx3) · [马自达 CX-5 方案](#方案二2023-美版-mazda-cx-5mz19) · [网页后台](#现代简约暗黑网页管理后台) · [其他车型与品牌移植](#同品牌及其他品牌车型移植指南) · [技术架构](docs/ARCHITECTURE.md)
+[两套成熟方案](#两套开箱即用成熟方案) · [雷克萨斯 RX350 方案](#方案一2021-美版-lexus-rx350-baserx4) · [马自达 CX-5 方案](#方案二2023-美版-mazda-cx-5mz20) · [网页后台](#现代简约暗黑网页管理后台) · [其他车型与品牌移植](#同品牌及其他品牌车型移植指南) · [技术架构](docs/ARCHITECTURE.md)
 
 </div>
 
@@ -35,9 +39,9 @@
 
 ## 两套开箱即用成熟方案
 
-在 [GitHub Releases (`v2.1.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 中均提供 **免装编译器的预编译套件**（自备原厂备份包即可 1 分钟打包刷入），源码分别独立归档在 `profiles/` 下：
+在 [GitHub Releases (`v2.2.0`)](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 中均提供 **免装编译器的预编译套件**（自备原厂备份包即可 1 分钟打包刷入），源码分别独立归档在 `profiles/` 下：
 
-| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX3`)** | **2023 美版 Mazda CX-5 (`202603131337MZ19`)** |
+| 对比维度 | **2021 美版 Lexus RX350 Base (`20261008RX4`)** | **2023 美版 Mazda CX-5 (`202603131337MZ20`)** |
 | :--- | :--- | :--- |
 | **方案目录** | [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) | [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) |
 | **实车验证状态** | **真车验证通过 ✓**（多轮实车 + 独立代码盲审） | **真车验证通过 ✓**（多轮实车 + 双轮独立盲审） |
@@ -50,7 +54,7 @@
 
 ---
 
-## 方案一：2021 美版 Lexus RX350 Base（`RX3`）
+## 方案一：2021 美版 Lexus RX350 Base（`RX4`）
 
 专为 **2021 美版雷克萨斯 RX350 Base（8 寸触屏 + 中控 Remote Touch 触摸板）** 与 **AX1800M SPI NOR（`192.168.1.101`）** 打造：
 
@@ -62,7 +66,7 @@
 
 ---
 
-## 方案二：2023 美版 Mazda CX-5（`MZ19`）
+## 方案二：2023 美版 Mazda CX-5（`MZ20`）
 
 专为 **2023 美版马自达 CX-5（10.25 寸 `1280×480` 宽屏，纯中控 Commander 旋钮）** 与 **Boyi AX1800 SPI NAND（`192.168.18.9`）** 打造：
 
@@ -76,7 +80,7 @@
 
 ## 现代简约暗黑网页管理后台
 
-两套方案均内置零外部依赖、离线车内可用的现代简约暗黑管理后台（后台 IP 由**盒子硬件本身**决定，与车型无关：**`AX1800` NAND 盒子为 `http://192.168.18.9/`**，**`AX1800M` SPI NOR 盒子为 `http://192.168.1.101/`**）：
+两套方案均内置零外部依赖、离线车内可用的现代简约暗黑管理后台，支持**中 / 英双语自动识别与右上角地球图标一键切换**（后台 IP 由**盒子硬件本身**决定，与车型无关：**`AX1800` NAND 盒子为 `http://192.168.18.9/`**，**`AX1800M` SPI NOR 盒子通常为 `http://192.168.1.101/`**，部分批次为 `http://192.168.200.1/`）：
 
 <img src="docs/images/web-console-preview.png" alt="Better CarPlay Dongle 现代简约暗黑网页控制台" width="100%" />
 
@@ -93,7 +97,7 @@
 
 两套方案底层能力已完全对齐。如果你希望移植到**其他车型或任意其他汽车品牌**，**先按你手里盒子的硬件平台选起点目录**，再调整分辨率、车标与交互方式：
 
-- 手里的盒子后台在 **`http://192.168.1.101/`（`AX1800M` SPI NOR）** → 以 [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) 为起点（自带触屏 + 触摸板 + 旋钮支持）
+- 手里的盒子后台在 **`http://192.168.1.101/`（或 `192.168.200.1`，`AX1800M` SPI NOR）** → 以 [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) 为起点（自带触屏 + 触摸板 + 旋钮支持；刷机可通过 `RX350_HOST=192.168.200.1` 指定 IP）
 - 手里的盒子后台在 **`http://192.168.18.9/`（`AX1800` SPI NAND）** → 以 [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) 为起点（若你的车机带触屏，可直接复用 `rx350_menu.c` 的触屏命中逻辑）
 
 | 目标品牌 / 车系 | 覆盖范围 | 移植手册 |
@@ -111,13 +115,13 @@ better-carplay-dongle/
 ├── README.md                              # 简体中文首页（默认）
 ├── README.en.md                           # English documentation
 ├── profiles/
-│   ├── lexus-rx350-2021-us/               # 成熟方案 1：2021 美版 Lexus RX350 Base (RX3 / AX1800M SPI NOR)
+│   ├── lexus-rx350-2021-us/               # 成熟方案 1：2021 美版 Lexus RX350 Base (RX4 / AX1800M SPI NOR)
 │   │   ├── README.md                      # 预编译包 & 源码编译速查
 │   │   ├── src/                           # rx350_menu.c, rx350_render.h, rx350_name.c, launchers
 │   │   ├── web/                           # 暗黑后台 + 动态 IP 安全 CGI
 │   │   ├── scripts/                       # build_assets.swift, build_ota.py, flash_ota.py
 │   │   └── assets/                        # Lexus 车标与 CarPlay/AA 图标
-│   └── mazda-cx5-2023-us/                 # 成熟方案 2：2023 美版 Mazda CX-5 (MZ19 / AX1800 SPI NAND)
+│   └── mazda-cx5-2023-us/                 # 成熟方案 2：2023 美版 Mazda CX-5 (MZ20 / AX1800 SPI NAND)
 │       ├── README.md                      # 预编译包 & 源码编译速查
 │       ├── src/                           # mazda_menu.c, mazda_render_v4.h, mazda_name.c
 │       ├── web/                           # 暗黑后台 + 安全 CGI

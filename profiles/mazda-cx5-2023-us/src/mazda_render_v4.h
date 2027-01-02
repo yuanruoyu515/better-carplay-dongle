@@ -591,9 +591,11 @@ static void v4_draw_utf8_text(uint8_t *canvas, const V4Resources *res, const cha
         cps[count++] = cp;
     }
 
+    const GlyphEntry *qmark = v4_find_glyph(res, '?');
     int total_w = 0;
     for (int i = 0; i < count; i++) {
         const GlyphEntry *g = v4_find_glyph(res, cps[i]);
+        if (!g) g = qmark;
         total_w += g ? (int)g->advance : 14;
     }
 
@@ -605,6 +607,7 @@ static void v4_draw_utf8_text(uint8_t *canvas, const V4Resources *res, const cha
     int pen_x = x;
     for (int i = 0; i < count; i++) {
         const GlyphEntry *g = v4_find_glyph(res, cps[i]);
+        if (!g) g = qmark;
         int adv = g ? (int)g->advance : 14;
         if (pen_x - x + adv > limit_w) break;
         if (g) v4_draw_glyph(canvas, res, g, pen_x, baseline_y, alpha_scale);
@@ -691,8 +694,14 @@ static void v4_render_frame(uint8_t *canvas, const V4Resources *res,
         int icon_cx = (int)roundf(stage_x + (is_fallback2 ? 65.0f : 54.0f));
         int text_x  = (int)roundf(stage_x + (is_fallback2 ? 122.0f : 100.0f));
         int max_text_w = (int)roundf(stage_w - (is_fallback2 ? 170.0f : 168.0f));
-        if (i == delete_row) max_text_w -= 78;
-        else if (i == timeout_row) max_text_w -= 72;
+        if (i == delete_row) {
+            int avail = (int)roundf(stage_x + stage_w) - text_x - (int)res->assets[AS_LBL_DELETE].w - 40;
+            if (avail < max_text_w) max_text_w = avail;
+        } else if (i == timeout_row) {
+            int avail = (int)roundf(stage_x + stage_w) - text_x - (int)res->assets[AS_LBL_TIMEOUT].w - 40;
+            if (avail < max_text_w) max_text_w = avail;
+        }
+        if (max_text_w < 80) max_text_w = 80;
 
         const MenuRow *row = &rows[i];
         if (row->kind == ROW_FALLBACK_CP) {

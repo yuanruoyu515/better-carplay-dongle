@@ -20,7 +20,7 @@
 #include "rx350_render.h"
 
 /*
- * librx350_menu V1.2 (20261008RX3 — 2021 US Lexus RX350 Base 800x480)
+ * librx350_menu V1.2 (20261008RX4 — 2021 US Lexus RX350 Base 800x480)
  *   - Dynamic Multi-Device Modern Minimalist Lexus Selection Menu (800x480 @ 30fps)
  *   - Configurable Operating Modes (/usr/data/dongle_config.txt):
  *       * menu    : Dual-protocol multi-device menu with optional 5–30s boot auto-connect
@@ -95,6 +95,11 @@
 /* Verified return offsets in ax_202610081657 libSdCommon.so BtServicePrivate::msgProc */
 #define LIBSD_OFF_REJECT_LINK_SET   0x0000e010u /* jalr at 0xe008: rejected phone path */
 #define LIBSD_OFF_SWITCH_AA_SET     0x0000e0e8u /* jalr at 0xe0e0: Android connected -> switch AA */
+
+/* libsdvenc.so: h264_soft_new_video_encoder_handle + 0x1b8 loads &"high" for x264_param_apply_profile */
+#define VENC_PROFILE_INSN_OFF       0x1b8u      /* 0x76f98 - 0x76de0 */
+#define VENC_PROFILE_HIGH_INSN      0x24a5c7a8u /* addiu a1, a1, -0x3858 ("high") */
+#define VENC_PROFILE_BASELINE_INSN  0x24a5c794u /* addiu a1, a1, -0x386c ("baseline") */
 
 /* Function pointer typedefs */
 typedef void (*ScreenCallbackFn)(void *cb, const uint8_t *data, int len, int is_sps_pps);
@@ -2286,6 +2291,34 @@ static int install_trampoline(uintptr_t addr, void *target_fn, const char *label
     return 0;
 }
 
+static int probe_writable(uintptr_t addr, const char *label) {
+    uintptr_t page = addr & ~(uintptr_t)4095u;
+    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        mlog("%s writable pre-check failed: errno=%d", label, errno);
+        return -1;
+    }
+    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    return 0;
+}
+
+static int restore_site(uintptr_t addr, const uint32_t orig[4]) {
+    uint32_t *fn = (uint32_t *)addr;
+    if (memcmp(fn, orig, 16) == 0) return 0;
+    uintptr_t page = addr & ~(uintptr_t)4095u;
+    if (mprotect((void *)page, 8192, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        mlog("restore_site mprotect failed at 0x%08X: errno=%d", (unsigned)addr, errno);
+        return -1;
+    }
+    memcpy(fn, orig, 16);
+    __builtin___clear_cache((char *)fn, (char *)fn + 16);
+#ifdef SYS_cacheflush
+    syscall(SYS_cacheflush, (void *)fn, 16, 3);
+#endif
+    (void)mprotect((void *)page, 8192, PROT_READ | PROT_EXEC);
+    mlog("restored original prologue at 0x%08X", (unsigned)addr);
+    return 0;
+}
+
 /* ==================== On-Device libsdvenc (x264) 800x480 Encoder & Cache ==================== */
 
 static void rgba_to_i420_fast(const uint8_t *rgba,
@@ -2337,7 +2370,7 @@ static void rgba_to_i420_fast(const uint8_t *rgba,
 
 int g2d_RGB32ToYUV420Ext(void) { return -1; }
 
-static int rx_preflight_libsdvenc(void) {
+static int rx_preflight_libsdvenc_ex(int apply_patch) {
     if (!g_venc_dl) {
         g_venc_dl = dlopen("/usr/lib/libsdvenc.so", RTLD_LAZY | RTLD_LOCAL);
         if (!g_venc_dl) {
@@ -2352,25 +2385,30 @@ static int rx_preflight_libsdvenc(void) {
             return -1;
         }
     }
-    uint32_t *prof_insn = (uint32_t *)((uintptr_t)g_venc_new + (0x76f98u - 0x76de0u));
-    if (*prof_insn == 0x24a5c7a8u) {
+    uint32_t *prof_insn = (uint32_t *)((uintptr_t)g_venc_new + VENC_PROFILE_INSN_OFF);
+    if (*prof_insn == VENC_PROFILE_HIGH_INSN) {
+        if (!apply_patch) return 0;
         uintptr_t page = (uintptr_t)prof_insn & ~(uintptr_t)4095u;
         if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
             mlog("RX preflight: mprotect libsdvenc failed errno=%d", errno);
             return -1;
         }
-        *prof_insn = 0x24a5c794u;
+        *prof_insn = VENC_PROFILE_BASELINE_INSN;
         __builtin___clear_cache((char *)prof_insn, (char *)prof_insn + 4);
 #ifdef SYS_cacheflush
         syscall(SYS_cacheflush, (void *)prof_insn, 4, 3);
 #endif
         (void)mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
         mlog("RX preflight: patched libsdvenc x264 profile 'high' -> 'baseline'");
-    } else if (*prof_insn != 0x24a5c794u) {
+    } else if (*prof_insn != VENC_PROFILE_BASELINE_INSN) {
         mlog("RX preflight: unexpected libsdvenc profile insn 0x%08x -> aborting!", *prof_insn);
         return -1;
     }
     return 0;
+}
+
+static int rx_preflight_libsdvenc(void) {
+    return rx_preflight_libsdvenc_ex(1);
 }
 
 static void rx_encoder_release_idle_ram(void) {
@@ -3161,8 +3199,8 @@ static void rx350_menu_init(void) {
     }
     g_res_loaded = 1;
 
-    if (rx_preflight_libsdvenc() != 0) {
-        mlog("librx350_menu V1.1: libsdvenc preflight failed -> FAIL-OPEN to factory UI");
+    if (rx_preflight_libsdvenc_ex(0) != 0) {
+        mlog("librx350_menu V1.2: libsdvenc preflight check failed -> FAIL-OPEN to factory UI");
         rx_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
@@ -3172,7 +3210,14 @@ static void rx350_menu_init(void) {
     /* H1 fix + AirPlay live-name stub: build relocated prologue stubs in one RX page */
     uint32_t *stubs = (uint32_t *)mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (stubs != MAP_FAILED) {
+    if (stubs == MAP_FAILED) {
+        mlog("librx350_menu V1.2: mmap stubs failed -> FAIL-OPEN to factory UI");
+        rx_free_resources(&g_res);
+        g_res_loaded = 0;
+        set_bt_idle_flag(0);
+        return;
+    }
+    {
         /* Stub 0: cmdHidMsgProcExt (0x42fff8..0x430008 -> resume 0x430008) */
         uint32_t *hid_stub = &stubs[0];
         hid_stub[0] = 0x3c190042u;    /* lui   t9, 0x0042 */
@@ -3211,12 +3256,31 @@ static void rx350_menu_init(void) {
     static const uint32_t exp_hid[4] = { EXPECTED_SD_HID0, EXPECTED_SD_HID1, EXPECTED_SD_HID2, EXPECTED_SD_HID3 };
     static const uint32_t exp_gsm[4] = { EXPECTED_SD_GSM0, EXPECTED_SD_GSM1, EXPECTED_SD_GSM2, EXPECTED_SD_GSM3 };
     static const uint32_t exp_ap[4]  = { EXPECTED_SD_AP0,  EXPECTED_SD_AP1,  EXPECTED_SD_AP2,  EXPECTED_SD_AP3  };
-    if (verify_trampoline_words(ADDR_SD_CMD_HID_PROC_EXT, exp_hid, "sdDongle HID") != 0 ||
-        verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") != 0 ||
+    int sites_ok = (verify_trampoline_words(ADDR_SD_CMD_HID_PROC_EXT, exp_hid, "sdDongle HID") == 0 &&
+                    verify_trampoline_words(ADDR_SD_GET_SCREEN_MODE, exp_gsm, "sdDongle ForceDisplay") == 0 &&
+                    probe_writable(ADDR_SD_CMD_HID_PROC_EXT, "sdDongle HID") == 0 &&
+                    probe_writable(ADDR_SD_GET_SCREEN_MODE, "sdDongle ForceDisplay") == 0);
+    uint32_t saved_hid[4], saved_gsm[4];
+    if (sites_ok) {
+        memcpy(saved_hid, (const void *)ADDR_SD_CMD_HID_PROC_EXT, sizeof(saved_hid));
+        memcpy(saved_gsm, (const void *)ADDR_SD_GET_SCREEN_MODE, sizeof(saved_gsm));
+    }
+    if (!sites_ok ||
         install_trampoline(ADDR_SD_CMD_HID_PROC_EXT, (void *)my_sd_cmdHidMsgProcExt, "sdDongle HID") != 0 ||
-        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0) {
-        mlog("librx350_menu V1.2: trampoline install failed -> FAIL-OPEN to factory UI");
-        if (stubs != MAP_FAILED) munmap(stubs, 4096);
+        install_trampoline(ADDR_SD_GET_SCREEN_MODE, (void *)my_sd_getScreenModeFromInitMode, "sdDongle ForceDisplay") != 0 ||
+        rx_preflight_libsdvenc_ex(1) != 0) {
+        int hid_restored = 1;
+        if (sites_ok) {
+            hid_restored = (restore_site(ADDR_SD_CMD_HID_PROC_EXT, saved_hid) == 0);
+            (void)restore_site(ADDR_SD_GET_SCREEN_MODE, saved_gsm);
+        }
+        g_menu_failed = 1;
+        mlog("librx350_menu V1.2: trampoline/encoder install failed -> FAIL-OPEN to factory UI");
+        if (hid_restored) {
+            g_orig_cmd_hid = NULL;
+            g_orig_ap_start = NULL;
+            munmap(stubs, 4096);
+        }
         rx_free_resources(&g_res);
         g_res_loaded = 0;
         set_bt_idle_flag(0);
@@ -3241,6 +3305,6 @@ static void rx350_menu_init(void) {
     set_bt_idle_flag(1);
 
     reload_menu_rows_safe();
-    mlog("librx350_menu V1.2: ACTIVE in %s (RX350 800x480 RX3 mode=%s autoconn=%ds rows=%d)",
+    mlog("librx350_menu V1.2: ACTIVE in %s (RX350 800x480 RX4 mode=%s autoconn=%ds rows=%d)",
          exe, op_mode_name(g_op_mode), g_autoconn_delay_s, g_row_count);
 }

@@ -53,8 +53,8 @@
      python3 scripts/build_ota.py ... --ssid "CX30-wireless"
      ```
 3. **修改界面语言（例如全英文 UI）**：
-   - 在 `scripts/build_assets.swift` 中将 `连接其他设备`、`等待新设备配对`、`未找到设备`、`再按移除` 改为 `Connect Other Device`、`Waiting for Pairing`、`Not Found`、`Press to Remove`；
-   - 若仅需英文/拉丁字符，还可以去掉 GB2312 CJK 遍历循环，将字库体积从 `1.1 MB` 压缩到 `< 60 KB`。
+   - 运行 `swift scripts/build_assets.swift --lang en` 即可生成英文车机选单；若仅需英文/拉丁字符，可额外传入 `--no-cjk` 去掉 GB2312 中文字形，将字库压缩到 `< 70 KB`（注意：`--no-cjk` 模式下含中文字符的手机名会以 `?` 占位显示）；
+   - 网页后台已内置中 / 英双语自动识别与右上角地球图标切换，无需手动修改 HTML。
 
 ---
 

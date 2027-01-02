@@ -1,6 +1,8 @@
 #!/bin/sh
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 AP_IP=$(cat /usr/data/property/persist.sys.wifi.ip.addr 2>/dev/null | tr -d '\r\n')
+[ -z "$AP_IP" ] && AP_IP=$(getprop persist.sys.wifi.ip.addr 2>/dev/null | tr -d '\r\n')
+[ -z "$AP_IP" ] && [ -n "$SERVER_ADDR" ] && [ "$SERVER_ADDR" != "0.0.0.0" ] && AP_IP="$SERVER_ADDR"
 [ -z "$AP_IP" ] && AP_IP="192.168.1.101"
 
 if [ "$REQUEST_METHOD" != "POST" ]; then

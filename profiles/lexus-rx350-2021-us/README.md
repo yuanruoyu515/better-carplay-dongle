@@ -1,4 +1,4 @@
-# 2021 美版 Lexus RX350 Base 成熟落地方案 (`20261008RX3`)
+# 2021 美版 Lexus RX350 Base 成熟落地方案 (`20261008RX4`)
 
 面向 **2021 款美版雷克萨斯 RX350 Base（8 英寸 `800×480` 触屏 + 中控 Remote Touch 触摸板）** 与 **博易/速鼎 `AX1800M` SPI NOR 盒子**（Ingenic X1600 + AIC8800D80，`platform:AX1800M` / `custom:suding` / `dingdingchuangzhan-smartBox`，默认热点 `smartBox-XXXX`，默认后台 `192.168.1.101`，应用层 `.tar` OTA）的开箱即用方案，已完成多轮真车验证与独立盲审。
 
@@ -17,13 +17,13 @@
   - 蓝牙层支持每次重连自动刷新远程蓝牙名（`HCI_Remote_Name_Request`），保留蓝牙配对密钥；
   - CarPlay 层支持启动时直接同步 iOS 实时 `clientName`，保持列表名称始终最新。
 - **支持 Toyota/Lexus `special_count=1` 专有 H.264 输出规范**：流起始仅送一次 AVCC SPS/PPS + Baseline Profile 实时编码，画面稳定流畅。
-- **内置现代简约暗黑网页后台（`http://192.168.1.101/`）**：支持三档运行模式切换（双协议选单 / 单模式 CarPlay 复用已存 Apple 设备列表 / 单模式 Android Auto）、开机 5–30s 原位环形倒计时自动连接上次设备、动态 IP 校验、USTAR 预检本地刷机、一键回主菜单、设备管理与日志导出。
+- **内置现代简约暗黑网页后台（`http://192.168.1.101/`，部分批次为 `192.168.200.1`）**：支持中/英双语自动识别与右上角地球图标一键切换、三档运行模式切换（双协议选单 / 单模式 CarPlay 复用已存 Apple 设备列表 / 单模式 Android Auto）、开机 5–30s 原位环形倒计时自动连接上次设备、动态 IP 校验、USTAR 预检本地刷机、一键回主菜单、设备管理与日志导出。
 
 ---
 
 ## 方式一：使用 GitHub Release 预编译包（推荐，免装 Zig / Swift）
 
-1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `lexus-rx350-2021-us-v2.1.0-20261008RX3.tar.gz` 并解压；
+1. 从 [GitHub Releases](https://github.com/yuanruoyu515/better-carplay-dongle/releases) 下载 `lexus-rx350-2021-us-v2.2.0-20261008RX4.tar.gz` 并解压；
 2. 将你自己盒子备份的原厂协议包放到 `factory/ax_202610081657.bin`；
 3. 一键打包并刷写：
 
@@ -33,10 +33,10 @@ python3 scripts/build_ota.py \
   --mips-dir prebuilt/mips \
   --assets-dir prebuilt/assets \
   --web-dir web \
-  --out build/RX350_20261008RX3_menu.bin
+  --out build/RX350_20261008RX4_menu.bin
 
 # 连上盒子 Wi-Fi（默认 smartBox-XXXX 或 Lexus-wireless，IP 192.168.1.101）
-python3 scripts/flash_ota.py build/RX350_20261008RX3_menu.bin RX350_20261008RX3_menu
+python3 scripts/flash_ota.py build/RX350_20261008RX4_menu.bin RX350_20261008RX4_menu
 ```
 
 ---
@@ -49,7 +49,7 @@ python3 scripts/flash_ota.py build/RX350_20261008RX3_menu.bin RX350_20261008RX3_
 cd profiles/lexus-rx350-2021-us
 mkdir -p build/mips build/assets
 
-# 1) 生成 800x480 图标精灵与 4-bit 字库（支持 --ssid / --logo 自定义）
+# 1) 生成 800x480 图标精灵与 4-bit 字库（支持 --ssid / --logo / --lang en / --no-cjk 自定义）
 swift scripts/build_assets.swift \
   --ssid "Lexus-wireless" \
   --logo "assets/lexus_emblem.png" \
@@ -63,16 +63,16 @@ zig cc "${CFLAGS[@]}" -shared -fPIC src/rx350_menu.c -lpthread -ldl -lm -o build
 zig cc "${CFLAGS[@]}" src/sdsdk_launcher.c -o build/mips/sdsdk
 zig cc "${CFLAGS[@]}" src/sddongle_launcher.c -o build/mips/sdDongle
 
-# 3) 打包可复现 USTAR .tar OTA（需自备原厂协议包 factory/ax_202610081657.bin）
+# 3) 打包可复现 USTAR .tar OTA（支持 --stock-tar 或已解包的 --stock-dir 目录）
 python3 scripts/build_ota.py \
   --stock-tar factory/ax_202610081657.bin \
   --mips-dir build/mips \
   --assets-dir build/assets \
   --web-dir web \
-  --out build/RX350_20261008RX3_menu.bin
+  --out build/RX350_20261008RX4_menu.bin
 
-# 4) 离线刷写与随时无损回滚
-python3 scripts/flash_ota.py build/RX350_20261008RX3_menu.bin RX350_20261008RX3_menu
+# 4) 离线刷写与随时无损回滚（若盒子后台为 192.168.200.1，加 RX350_HOST=192.168.200.1）
+python3 scripts/flash_ota.py build/RX350_20261008RX4_menu.bin RX350_20261008RX4_menu
 # 回滚原厂：
 # python3 scripts/flash_ota.py factory/ax_202610081657.bin ax_202610081657
 ```

@@ -9,28 +9,49 @@ import AppKit
 //   2. build/v4_assets/mazda_font_v4.bin   — Antialiased 4-bit glyph atlas (ASCII + Hiragana/Katakana + GB2312 L1 CJK)
 //
 // Optional CLI flags:
-//   --ssid "Mazda-wireless"     Bluetooth / Wi-Fi label shown under the brand emblem
+//   --ssid "Mazda-wireless"      Bluetooth / Wi-Fi label shown under the brand emblem
 //   --logo "assets/mazda_clean.svg"
+//   --lang zh                    On-car menu UI language: "zh" (default) or "en"
+//   --no-cjk                     Omit GB2312 CJK glyphs from font atlas (CJK device names render as '?')
+//   --out "build/v4_assets"      Output directory
 
 var btSsid = "Mazda-wireless"
 var logoRelPath = "assets/mazda_clean.svg"
+var uiLang = "zh"
+var includeCjk = true
+var outRelDir = "build/v4_assets"
+
+func requireArg(_ flag: String, at idx: Int) -> String {
+    guard idx + 1 < CommandLine.arguments.count else {
+        fatalError("Missing value for flag \(flag)")
+    }
+    return CommandLine.arguments[idx + 1]
+}
 
 var argIdx = 1
 while argIdx < CommandLine.arguments.count {
     let a = CommandLine.arguments[argIdx]
-    if a == "--ssid", argIdx + 1 < CommandLine.arguments.count {
-        btSsid = CommandLine.arguments[argIdx + 1]
-        argIdx += 2
-    } else if a == "--logo", argIdx + 1 < CommandLine.arguments.count {
-        logoRelPath = CommandLine.arguments[argIdx + 1]
-        argIdx += 2
-    } else {
-        argIdx += 1
+    switch a {
+    case "--ssid":
+        btSsid = requireArg(a, at: argIdx); argIdx += 2
+    case "--logo":
+        logoRelPath = requireArg(a, at: argIdx); argIdx += 2
+    case "--lang":
+        uiLang = requireArg(a, at: argIdx).lowercased(); argIdx += 2
+    case "--no-cjk":
+        includeCjk = false; argIdx += 1
+    case "--out":
+        outRelDir = requireArg(a, at: argIdx); argIdx += 2
+    default:
+        fatalError("Unknown argument: \(a)")
     }
+}
+guard uiLang == "zh" || uiLang == "en" else {
+    fatalError("Unsupported --lang '\(uiLang)' (supported: zh, en)")
 }
 
 let baseDir = FileManager.default.currentDirectoryPath
-let outDir = baseDir + "/build/v4_assets"
+let outDir = outRelDir.hasPrefix("/") ? outRelDir : (baseDir + "/" + outRelDir)
 try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 
 func loadCGImage(_ path: String) -> CGImage {
@@ -184,14 +205,19 @@ sprites.append((46, 46, renderRGBA(w: 46, h: 46) { drawFlipped($0, aaIcon, rect:
 sprites.append((40, 40, renderRGBA(w: 40, h: 40) { drawFlipped($0, aaIcon, rect: CGRect(x: 0, y: 0, width: 40, height: 40)) }))
 sprites.append((38, 38, renderPlusSprite(size: 38)))
 sprites.append((34, 34, renderPlusSprite(size: 34)))
-sprites.append(renderTextSprite("连接其他设备", size: 23.0, weight: .medium, tracking: -0.3))
-sprites.append(renderTextSprite("等待新设备配对", size: 24.0, weight: .semibold, tracking: -0.3))
-sprites.append(renderTextSprite("未找到设备", size: 16.0, weight: .regular, tracking: 0.0))
+let lblAddNew  = (uiLang == "en") ? "Connect Other Device" : "连接其他设备"
+let lblPairing = (uiLang == "en") ? "Waiting for Pairing"  : "等待新设备配对"
+let lblTimeout = (uiLang == "en") ? "Not Found"            : "未找到设备"
+let lblDelete  = (uiLang == "en") ? "Press to Remove"      : "再按移除"
+
+sprites.append(renderTextSprite(lblAddNew, size: 23.0, weight: .medium, tracking: -0.3))
+sprites.append(renderTextSprite(lblPairing, size: 24.0, weight: .semibold, tracking: -0.3))
+sprites.append(renderTextSprite(lblTimeout, size: 16.0, weight: .regular, tracking: 0.0))
 sprites.append(renderTextSprite("CarPlay", size: 30.0, weight: .semibold, tracking: -0.7))
 sprites.append(renderTextSprite("Android Auto", size: 30.0, weight: .semibold, tracking: -0.7))
 sprites.append((60, 60, renderRGBA(w: 60, h: 60) { drawFlipped($0, cpIcon, rect: CGRect(x: 0, y: 0, width: 60, height: 60)) }))
 sprites.append((56, 56, renderRGBA(w: 56, h: 56) { drawFlipped($0, aaIcon, rect: CGRect(x: 0, y: 0, width: 56, height: 56)) }))
-sprites.append(renderTextSprite("再按移除", size: 17.5, weight: .medium, tracking: 0.0, color: NSColor(calibratedRed: 1.0, green: 69.0/255.0, blue: 58.0/255.0, alpha: 1.0)))
+sprites.append(renderTextSprite(lblDelete, size: 17.5, weight: .medium, tracking: 0.0, color: NSColor(calibratedRed: 1.0, green: 69.0/255.0, blue: 58.0/255.0, alpha: 1.0)))
 
 var assetData = Data()
 func appendU32(_ d: inout Data, _ v: UInt32) {
@@ -222,7 +248,7 @@ for s in sprites {
 }
 let assetPath = outDir + "/mazda_assets_v4.bin"
 try! assetData.write(to: URL(fileURLWithPath: assetPath))
-print("Wrote \(assetPath): \(assetData.count) bytes (\(sprites.count) sprites, ssid=\(btSsid))")
+print("Wrote \(assetPath): \(assetData.count) bytes (\(sprites.count) sprites, lang=\(uiLang), ssid=\(btSsid))")
 
 // ==================== 2. Build mazda_font_v4.bin ====================
 var cpSet = Set<UInt32>()
@@ -233,13 +259,15 @@ for c in 0x3041...0x3096 { cpSet.insert(UInt32(c)) }
 for c in 0x30A1...0x30FA { cpSet.insert(UInt32(c)) }
 for c in 0xFF01...0xFF5E { cpSet.insert(UInt32(c)) }
 
-let gbEnc = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
-for row in 0xB0...0xD7 {
-    for col in 0xA1...0xFE {
-        if row == 0xD7 && col >= 0xFA { continue }
-        let bytes: [UInt8] = [UInt8(row), UInt8(col)]
-        if let s = String(bytes: bytes, encoding: gbEnc), let scalar = s.unicodeScalars.first {
-            cpSet.insert(scalar.value)
+if includeCjk {
+    let gbEnc = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+    for row in 0xB0...0xD7 {
+        for col in 0xA1...0xFE {
+            if row == 0xD7 && col >= 0xFA { continue }
+            let bytes: [UInt8] = [UInt8(row), UInt8(col)]
+            if let s = String(bytes: bytes, encoding: gbEnc), let scalar = s.unicodeScalars.first {
+                cpSet.insert(scalar.value)
+            }
         }
     }
 }

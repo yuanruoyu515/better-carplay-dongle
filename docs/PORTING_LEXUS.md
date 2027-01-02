@@ -70,8 +70,8 @@
    - [`web/index.html`](../profiles/lexus-rx350-2021-us/web/index.html)：替换 `<title>` 与页面顶部徽标文字；
    - 重新运行 `swift scripts/build_assets.swift --ssid "Toyota-wireless" --logo "assets/toyota_emblem.png" --crop-ratio 1.0`。
 3. **改全英文界面**：
-   - 在 [`scripts/build_assets.swift`](../profiles/lexus-rx350-2021-us/scripts/build_assets.swift) 中把 `连接其他设备`、`等待新设备配对`、`未找到设备`、`再点移除` 替换为 `Connect Other Device`、`Waiting for Pairing`、`Not Found`、`Tap to Remove`；
-   - 若不需要中文字形，可删除 GB2312 循环，字库从 `853 KiB` 骤降至 `< 55 KiB`，JFFS2 空间占用再省近 500 KiB。
+   - 运行 [`scripts/build_assets.swift`](../profiles/lexus-rx350-2021-us/scripts/build_assets.swift) 时直接传入 `--lang en`（如需进一步节省约 500 KiB JFFS2 空间，可同时传入 `--no-cjk` 去掉 GB2312 中文字形；注意 `--no-cjk` 下含中文字符的手机名会以 `?` 占位显示）；
+   - 网页后台已内置中 / 英双语自动识别与右上角地球图标切换，无需手动修改 HTML。
 
 ---
 
@@ -81,7 +81,7 @@
 
 | 识别特征 | **AX1800M SPI NOR（本雷克萨斯方案）** | **AX1800 SPI NAND（本马自达方案）** |
 | :--- | :--- | :--- |
-| **默认管理后台 IP** | `http://192.168.1.101/`（热点 `smartBox-XXXX`） | `http://192.168.18.9/`（热点 `CarPlay-XXXX`） |
+| **默认管理后台 IP** | `http://192.168.1.101/`（部分批次为 `192.168.200.1`，热点 `smartBox-XXXX`） | `http://192.168.18.9/`（热点 `CarPlay-XXXX`） |
 | **`getversion.cgi` 特征** | `system_version:20260817...` + `protocol_version:20261008...` | `platform:AX1800` + `custom:boyiC` |
 | **Flash 布局** | 16 MiB SPI NOR：只读 rootfs + **3.4 MiB JFFS2 `/usr/data`** | 128 MiB SPI NAND：双 A/B 16 MiB SquashFS 分区 |
 | **OTA 格式** | **纯应用层 USTAR `.tar`**（`submition.cgi` 直接解压到 `/usr/data/lib/`） | 128 KiB 头 + `xImage` + `rootfs.squashfs` 整机镜像 |
