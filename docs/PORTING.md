@@ -77,22 +77,15 @@ curl --noproxy '*' -s http://192.168.18.9/cgi-bin/getversion.cgi
 
 在动手修改前，务必先保存你的**原厂完整 OTA `.bin`** 以及 MD5/SHA-256 校验值。本项目所有刷写均只写入备用 A/B 分区，保留原厂 `.bin` 后随时可通过 `scripts/flash_ota.py` 完整回滚。
 
-### 第三步：核对二进制符号与指令偏移
+### 第三步：原厂固件版本（无需再核对偏移）
 
-不同日期的原厂固件，`sdDongle`、`sdsdk`、`libsdvenc.so`、`libSdCommon.so` 的函数地址可能略有变化。运行仓库内置的探测工具：
+三个方案都不再写死任何原厂地址：[`common/fw_resolve.h`](../common/fw_resolve.h) 在开机时按导出符号名、以及原厂代码的行为特征（打印的字符串、调用的函数、访问的数据）自动定位所有挂钩点，同一份二进制可用于不同日期的协议包。
 
-```bash
-python3 profiles/mazda-cx5-2023-us/scripts/find_offsets.py /path/to/your/unpacked/rootfs
-```
+- 每个挂钩点必须**唯一匹配**并通过结构校验，否则视为未找到：必需项缺失时直接运行原厂 UI（Fail-Open），可选项缺失时只关闭对应功能。
+- 结果写在菜单日志里以 `fw:` 开头的行。
+- 已核对版本：`202503272203CA`、`202507281513CA`、`202610081657`（AX1800M）。马自达 `BY_202603131337` 的自动定位尚未在实机上验证。
 
-重点核对以下 4 个文件里的常量（内置的 **Fail-Open 安全预检**会在指令不匹配时自动回退原厂 UI，不会把盒子锁死）：
-
-| 目标文件 | 需要核对的符号 / 补丁点 | 在本仓库中的定义位置 |
-| :--- | :--- | :--- |
-| `/usr/bin/sdDongle` | `cmdHidMsgProcExt`（前 4 条指令）、`getScreenModeFromInitMode`（前 4 条指令）、`AirPlayReceiverSessionStart`（前 4 条指令）、`FakeAuto` 退出地址范围、`screen_borrow_front_flag` | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` 顶部 `#define ADDR_SD_*` 与 `EXPECTED_SD_*` |
-| `/usr/bin/sdsdk` | CoD `li v0, 0x08`（`0x24020008` → `0x24020020`）、远程蓝牙名刷新（`0x0040ebcc` `beqz` → `b`）、`cancel_autoconn_timer`、`do_connect_device`、`AT#CC`、`hfp_auto_conn_cb` | `profiles/mazda-cx5-2023-us/src/mazda_name.c` 顶部 `#define ADDR_SDSDK_*` |
-| `/usr/lib/libsdvenc.so` | `h264_soft_new_video_encoder_handle` 内部传入 `"high"` 字符串的 `addiu` 指令（改为指向 `"baseline"`） | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` `v4_preflight_libsdvenc()` |
-| `/usr/lib/libSdCommon.so` | `BtServicePrivate::msgProc` 内调用 `prop_set_int("persist.sys.link.type", ...)` 的两处返回偏移 | `profiles/mazda-cx5-2023-us/src/mazda_menu.c` `LIBSD_OFF_REJECT_LINK_SET` / `LIBSD_OFF_SWITCH_AA_SET` |
+如果某个新版本没有被识别，可用 `python3 profiles/mazda-cx5-2023-us/scripts/find_offsets.py /path/to/your/unpacked/rootfs` 查看相关符号，再到 `common/fw_resolve.h` 里扩展匹配规则。
 
 ### 第四步：检查 init 脚本差异
 

@@ -182,7 +182,7 @@ def main():
     ap.add_argument("--assets-dir", default="build/assets", help="Directory containing rx350_assets.bin & rx350_font.bin")
     ap.add_argument("--web-dir", default="web", help="Directory containing index.html, devices.cgi, return_menu.cgi, config.cgi")
     ap.add_argument("--out", default="build/RX350_20261008RX4_menu.bin", help="Output OTA tar path")
-    ap.add_argument("--skip-md5", action="store_true", help="Skip strict factory MD5 check (only for porting to another stock build)")
+    ap.add_argument("--skip-md5", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="rx350_ota_") as tmp:
@@ -202,14 +202,15 @@ def main():
             assert os.path.exists(p), f"Missing {name} inside {args.stock_tar or args.stock_dir}"
             verify_mips32_elf(p)
 
-        if not args.skip_md5:
-            for name, exp in PINNED_STOCK_MD5.items():
-                got = md5_file(os.path.join(stock_dir, name))
-                assert got == exp, (
-                    f"Factory {name} MD5 mismatch: got {got}, want {exp}. "
-                    f"Use --skip-md5 only after verifying offsets for your build!"
-                )
-            print("Pinned factory binary MD5 check PASSED (sdDongle, libSdCommon.so)!")
+        # Hook points are found at run time (common/fw_resolve.h), so another pack is allowed, just not verified here
+        known = all(md5_file(os.path.join(stock_dir, n)) == m for n, m in PINNED_STOCK_MD5.items())
+        print("Stock pack 202610081657: checked" if known else
+              "NOTE: this stock pack is not one the menu was checked on. If it is not recognised, the factory UI runs.")
+
+        # A thin sdDongle also loads libSdCarplay.so and others from the dongle's read-only system: versions must match
+        if b"libSdCarplay.so\0" in open(os.path.join(stock_dir, "sdDongle"), "rb").read():
+            print("NOTE: this pack only contains part of the protocol software. Use it only on a dongle that came with "
+                  "the same version.")
 
         # 1. Stock protocol libraries + pristine orig/sdDongle
         for lib in STOCK_LIBS:

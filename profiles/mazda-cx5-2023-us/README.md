@@ -57,10 +57,10 @@ mkdir -p build/mips
 swift scripts/build_assets.swift --ssid "Mazda-wireless" --logo "assets/mazda_clean.svg"
 
 # 2) 交叉编译 MIPS32r2 硬浮点动态库（GLIBC 2.22）
-zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra \
+zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra -I../../common \
   src/mazda_name.c -o build/mips/libmazda_name.so -ldl
 
-zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra \
+zig cc -target mipsel-linux-gnueabihf.2.22 -mcpu=mips32r2 -shared -fPIC -O2 -s -Wall -Wextra -I../../common \
   src/mazda_menu.c -o build/mips/libmazda_menu.so -lpthread -ldl -lm
 
 # 3) 打包 CRC 自检通过的 A/B OTA 镜像并刷写
