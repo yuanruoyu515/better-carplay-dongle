@@ -32,6 +32,7 @@
      - 右侧列表 `stage_x = 304.0f`、`stage_w = 460.0f`。
 2. 同步修改 [`profiles/mazda-cx5-2023-us/scripts/build_assets.swift`](../profiles/mazda-cx5-2023-us/scripts/build_assets.swift) 中车标尺寸与文字宽度（如有需要）。
 3. 重新运行 `swift scripts/build_assets.swift` + `zig cc` + `scripts/build_ota.py`。
+   - Linux 用户：改用 [`tools/build_assets.py`](../tools/build_assets.py)，尺寸需在该脚本的 `PROFILES` 中修改（它不会读取 `build_assets.swift`）；在方案目录下运行 `python3 ../../tools/build_assets.py`，参数与 Swift 版相同。若复制出了新的方案目录，请加 `--profile mazda-cx5-2023-us` 指定尺寸预设。
 
 > **触屏马自达车型提示（如 2024+ CX-5 / CX-50 支持 CarPlay 触控）**：
 > 旋钮交互会直接开箱生效；如果你也想支持直接点击屏幕选设备，可以直接复用 [`profiles/lexus-rx350-2021-us/src/rx350_menu.c`](../profiles/lexus-rx350-2021-us/src/rx350_menu.c) 中经过实车验证的 `on_touchscreen_event()` 与 `rx_hit_test()` 触控解析逻辑。

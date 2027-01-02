@@ -41,9 +41,9 @@ python3 scripts/flash_ota.py build/RX350_20261008RX4_menu.bin RX350_20261008RX4_
 
 ---
 
-## 方式二：从源码完整构建（macOS）
+## 方式二：从源码完整构建（macOS / Linux）
 
-前置依赖：`brew install zig llvm`
+前置依赖：macOS 为 `brew install zig llvm`；Linux 需要 Zig、Pillow 与 Inter / Noto Sans CJK 字体（安装命令见 [`tools/build_assets.py`](../../tools/build_assets.py) 开头的注释）。
 
 ```bash
 cd profiles/lexus-rx350-2021-us
@@ -55,6 +55,8 @@ swift scripts/build_assets.swift \
   --logo "assets/lexus_emblem.png" \
   --crop-ratio 0.60 \
   --out "build/assets"
+# Linux：把上面的 `swift scripts/build_assets.swift` 换成 `python3 ../../tools/build_assets.py`，参数相同
+# （使用 Inter / Noto Sans CJK 字体，字形与 macOS 版略有差异）
 
 # 2) 交叉编译 MIPS32r2 硬浮点动态库与安全启动器（GLIBC 2.17）
 CFLAGS=(-target mipsel-linux-gnueabihf.2.17 -mcpu=mips32r2 -O2 -s -Wall -Wextra)

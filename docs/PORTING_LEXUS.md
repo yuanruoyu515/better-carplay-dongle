@@ -73,6 +73,8 @@
    - 运行 [`scripts/build_assets.swift`](../profiles/lexus-rx350-2021-us/scripts/build_assets.swift) 时直接传入 `--lang en`（如需进一步节省约 500 KiB JFFS2 空间，可同时传入 `--no-cjk` 去掉 GB2312 中文字形；注意 `--no-cjk` 下含中文字符的手机名会以 `?` 占位显示）；
    - 网页后台已内置中 / 英双语自动识别与右上角地球图标切换，无需手动修改 HTML。
 
+> **Linux 用户**：本文中的 `swift scripts/build_assets.swift` 均可换成 `python3 ../../tools/build_assets.py`（在方案目录下运行，参数相同；复制出的新方案目录请加 `--profile lexus-rx350-2021-us`）；调整字体或车标尺寸时，请修改 [`tools/build_assets.py`](../tools/build_assets.py) 中的 `PROFILES`，而不是 Swift 脚本。
+
 ---
 
 ## 5. 识别你的盒子硬件版本：AX1800M SPI NOR vs AX1800 SPI NAND

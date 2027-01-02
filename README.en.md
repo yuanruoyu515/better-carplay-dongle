@@ -97,6 +97,7 @@ Both profiles now share complete core feature parity (dual protocol, live device
 
 - Dongle Admin IP is **`http://192.168.1.101/` (or `192.168.200.1`, `AX1800M` SPI NOR)** → Start from [`profiles/lexus-rx350-2021-us/`](profiles/lexus-rx350-2021-us/) (includes touchscreen + touchpad + rotary support; set `RX350_HOST=192.168.200.1` when flashing `192.168.200.1` units)
 - Dongle Admin IP is **`http://192.168.18.9/` (`AX1800` SPI NAND)** → Start from [`profiles/mazda-cx5-2023-us/`](profiles/mazda-cx5-2023-us/) (reuse `rx350_menu.c`'s touch handler if your head unit has a touchscreen)
+- Building from source on Linux? Use [`tools/build_assets.py`](tools/build_assets.py) in place of each profile's `scripts/build_assets.swift` (same flags; uses Inter / Noto Sans CJK instead of Apple fonts).
 
 | Brand Family | Covered Models & Topics | Guide |
 | :--- | :--- | :--- |
